@@ -1,5 +1,5 @@
 /**
- * SHD Storage Adapter & Isomorphic Client-Side Solver (v6.0 — Live Scanner & Multi-Category Unified)
+ * SHD Storage Adapter & Isomorphic Client-Side Solver (v7.0 — Companion Ecosystem & Permutational Solver)
  * Bridges the SHD Tactical Platform across:
  *   1. Desktop FastAPI + WebSocket Mode (`http://127.0.0.1:8420/api/...` & `ws://127.0.0.1:8420/ws/live-scan`)
  *   2. RollupOS Android App Hub Cartridge Mode (`window.RollupBridge` + isolated per-user localStorage)
@@ -56,10 +56,12 @@
     "zero fs": "Badger Tuff",
     "ammo dump": "Badger Tuff",
     "hollow man": "Yaahl Gear",
+    "the hollow man": "Yaahl Gear",
     "lavoisier": "Electrique",
     "snowmachine": "Electrique",
     "the courier": "Habsburg Guard",
     "cherished": "Habsburg Guard",
+    "eagle's grasp": "Zwiadowka Sp. z o.o.",
     "chill out": "Gila Guard"
   };
 
@@ -113,6 +115,35 @@
     "the catalyst"
   ]);
 
+  const DEFAULT_WISHLIST_RULES_JS = [
+    {
+      rule_id: 'wl_pin_lengmo_pesti_turm',
+      rule_type: 'PINNED_LOADOUT',
+      target_id: 'loadout_lengmo_pesti_turm',
+      label: 'Lengmo Pesti Turm (SHD 2793 Main)',
+      brand_or_set: '',
+      slot: 'ANY',
+      desired_core: 'ANY',
+      desired_minors: [],
+      desired_talent: '',
+      min_power_pct: 85.0,
+      enabled: true,
+    },
+    {
+      rule_id: 'wl_pin_striker_obliterate',
+      rule_type: 'PINNED_BUILD',
+      target_id: 'striker_obliterate_meta',
+      label: 'Striker Obliterate Meta DPS',
+      brand_or_set: '',
+      slot: 'ANY',
+      desired_core: 'ANY',
+      desired_minors: [],
+      desired_talent: '',
+      min_power_pct: 85.0,
+      enabled: true,
+    },
+  ];
+
   function getSeedData() {
     if (window.SHD_SEED_DATA) return window.SHD_SEED_DATA;
     if (window.SHD_CARTRIDGE_SEED) {
@@ -122,6 +153,7 @@
         meta_freshness: window.SHD_CARTRIDGE_SEED.meta_freshness,
         golden_items: window.SHD_CARTRIDGE_SEED.golden_demo_items,
         saved_loadouts: window.SHD_CARTRIDGE_SEED.admin_showcase_loadouts,
+        wishlists: window.SHD_CARTRIDGE_SEED.wishlists || DEFAULT_WISHLIST_RULES_JS,
         expertise_categories: (window.SHD_CARTRIDGE_SEED.admin_default_state?.expertise?.categories) || [],
         expertise_items: (window.SHD_CARTRIDGE_SEED.admin_default_state?.expertise?.items) || [],
       };
@@ -325,12 +357,17 @@
       }));
     }
 
+    const seedWishlists = isAdminOrDemo
+      ? JSON.parse(JSON.stringify(seed.wishlists || DEFAULT_WISHLIST_RULES_JS))
+      : [];
+
     return {
       userId,
       updatedAt: new Date().toISOString(),
       items,
       saved_loadouts: savedLoadouts,
       custom_builds: [],
+      wishlists: seedWishlists,
       expertise_categories: expCats,
       expertise_items: expItems,
     };
@@ -344,6 +381,13 @@
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.items)) {
           _customBuilds = parsed.custom_builds || [];
+          if (!Array.isArray(parsed.wishlists)) {
+            const isAdminOrDemo = _activeProfile.userId === 'admin' || _activeProfile.userId === 'demo';
+            const seed = getSeedData() || {};
+            parsed.wishlists = isAdminOrDemo
+              ? JSON.parse(JSON.stringify(seed.wishlists || DEFAULT_WISHLIST_RULES_JS))
+              : [];
+          }
           return parsed;
         }
       }
@@ -384,6 +428,8 @@
     EXPLOSIVE_RESISTANCE: 10.0,
     INCOMING_REPAIRS: 20.0,
     HEALTH: 18935.0,
+    HEALTH_DAMAGE: 14.0,
+    PROTECTION_FROM_ELITES: 12.0,
     DAMAGE_TO_ARMOR: 8.0,
     DTTOOC: 8.0,
   };
@@ -571,7 +617,9 @@
       for (let idx = 0; idx < minors.length; idx++) {
         if (isVirgin || minorRecals[idx]) {
           const oldMType = minors[idx].type || '';
+          const otherMTypes = new Set(minors.filter((_, j) => j !== idx).map(x => String(x.type || '').toUpperCase()));
           for (const candM of targetMinors) {
+            if (otherMTypes.has(String(candM || '').toUpperCase())) continue;
             const simMinors = minors.map(x => ({ ...x }));
             simMinors[idx] = { type: candM, value: MINOR_MAX[candM] || 10.0, recal: true };
             const scM = scoreRawState(baseCType, baseCVal, simMinors, itemTalent);
@@ -2289,6 +2337,1220 @@
     };
   }
 
+  // =========================================================================
+  // v7.0 ISOMORPHIC CODEC (LZString URI-Safe), UNICORN ENGINE, 5-TIER LOOT
+  // FLAGS, SHARE CARD BUILDER & PERMUTATIONAL SET SOLVER (OFFLINE FALLBACK)
+  // =========================================================================
+
+  const _LZ_KEY_STR_URI = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-$';
+  const _LZ_BASE_REV = {};
+  for (let i = 0; i < _LZ_KEY_STR_URI.length; i++) {
+    _LZ_BASE_REV[_LZ_KEY_STR_URI.charAt(i)] = i;
+  }
+
+  function _lzCompress(uncompressed, bitsPerChar, getCharFromInt) {
+    if (uncompressed == null) return '';
+    let i, value;
+    const contextDictionary = {};
+    const contextDictionaryToCreate = {};
+    let contextC = '';
+    let contextWC = '';
+    let contextW = '';
+    let contextEnlargeIn = 2;
+    let contextDictSize = 3;
+    let contextNumBits = 2;
+    const contextData = [];
+    let contextDataVal = 0;
+    let contextDataPosition = 0;
+
+    for (let ii = 0; ii < uncompressed.length; ii += 1) {
+      contextC = uncompressed.charAt(ii);
+      if (!Object.prototype.hasOwnProperty.call(contextDictionary, contextC)) {
+        contextDictionary[contextC] = contextDictSize++;
+        contextDictionaryToCreate[contextC] = true;
+      }
+      contextWC = contextW + contextC;
+      if (Object.prototype.hasOwnProperty.call(contextDictionary, contextWC)) {
+        contextW = contextWC;
+      } else {
+        if (Object.prototype.hasOwnProperty.call(contextDictionaryToCreate, contextW)) {
+          if (contextW.charCodeAt(0) < 256) {
+            for (i = 0; i < contextNumBits; i++) {
+              contextDataVal = contextDataVal << 1;
+              if (contextDataPosition === bitsPerChar - 1) {
+                contextDataPosition = 0;
+                contextData.push(getCharFromInt(contextDataVal));
+                contextDataVal = 0;
+              } else {
+                contextDataPosition++;
+              }
+            }
+            value = contextW.charCodeAt(0);
+            for (i = 0; i < 8; i++) {
+              contextDataVal = (contextDataVal << 1) | (value & 1);
+              if (contextDataPosition === bitsPerChar - 1) {
+                contextDataPosition = 0;
+                contextData.push(getCharFromInt(contextDataVal));
+                contextDataVal = 0;
+              } else {
+                contextDataPosition++;
+              }
+              value = value >> 1;
+            }
+          } else {
+            value = 1;
+            for (i = 0; i < contextNumBits; i++) {
+              contextDataVal = (contextDataVal << 1) | value;
+              if (contextDataPosition === bitsPerChar - 1) {
+                contextDataPosition = 0;
+                contextData.push(getCharFromInt(contextDataVal));
+                contextDataVal = 0;
+              } else {
+                contextDataPosition++;
+              }
+              value = 0;
+            }
+            value = contextW.charCodeAt(0);
+            for (i = 0; i < 16; i++) {
+              contextDataVal = (contextDataVal << 1) | (value & 1);
+              if (contextDataPosition === bitsPerChar - 1) {
+                contextDataPosition = 0;
+                contextData.push(getCharFromInt(contextDataVal));
+                contextDataVal = 0;
+              } else {
+                contextDataPosition++;
+              }
+              value = value >> 1;
+            }
+          }
+          contextEnlargeIn--;
+          if (contextEnlargeIn === 0) {
+            contextEnlargeIn = Math.pow(2, contextNumBits);
+            contextNumBits++;
+          }
+          delete contextDictionaryToCreate[contextW];
+        } else {
+          value = contextDictionary[contextW];
+          for (i = 0; i < contextNumBits; i++) {
+            contextDataVal = (contextDataVal << 1) | (value & 1);
+            if (contextDataPosition === bitsPerChar - 1) {
+              contextDataPosition = 0;
+              contextData.push(getCharFromInt(contextDataVal));
+              contextDataVal = 0;
+            } else {
+              contextDataPosition++;
+            }
+            value = value >> 1;
+          }
+        }
+        contextEnlargeIn--;
+        if (contextEnlargeIn === 0) {
+          contextEnlargeIn = Math.pow(2, contextNumBits);
+          contextNumBits++;
+        }
+        contextDictionary[contextWC] = contextDictSize++;
+        contextW = String(contextC);
+      }
+    }
+
+    if (contextW !== '') {
+      if (Object.prototype.hasOwnProperty.call(contextDictionaryToCreate, contextW)) {
+        if (contextW.charCodeAt(0) < 256) {
+          for (i = 0; i < contextNumBits; i++) {
+            contextDataVal = contextDataVal << 1;
+            if (contextDataPosition === bitsPerChar - 1) {
+              contextDataPosition = 0;
+              contextData.push(getCharFromInt(contextDataVal));
+              contextDataVal = 0;
+            } else {
+              contextDataPosition++;
+            }
+          }
+          value = contextW.charCodeAt(0);
+          for (i = 0; i < 8; i++) {
+            contextDataVal = (contextDataVal << 1) | (value & 1);
+            if (contextDataPosition === bitsPerChar - 1) {
+              contextDataPosition = 0;
+              contextData.push(getCharFromInt(contextDataVal));
+              contextDataVal = 0;
+            } else {
+              contextDataPosition++;
+            }
+            value = value >> 1;
+          }
+        } else {
+          value = 1;
+          for (i = 0; i < contextNumBits; i++) {
+            contextDataVal = (contextDataVal << 1) | value;
+            if (contextDataPosition === bitsPerChar - 1) {
+              contextDataPosition = 0;
+              contextData.push(getCharFromInt(contextDataVal));
+              contextDataVal = 0;
+            } else {
+              contextDataPosition++;
+            }
+            value = 0;
+          }
+          value = contextW.charCodeAt(0);
+          for (i = 0; i < 16; i++) {
+            contextDataVal = (contextDataVal << 1) | (value & 1);
+            if (contextDataPosition === bitsPerChar - 1) {
+              contextDataPosition = 0;
+              contextData.push(getCharFromInt(contextDataVal));
+              contextDataVal = 0;
+            } else {
+              contextDataPosition++;
+            }
+            value = value >> 1;
+          }
+        }
+        contextEnlargeIn--;
+        if (contextEnlargeIn === 0) {
+          contextEnlargeIn = Math.pow(2, contextNumBits);
+          contextNumBits++;
+        }
+        delete contextDictionaryToCreate[contextW];
+      } else {
+        value = contextDictionary[contextW];
+        for (i = 0; i < contextNumBits; i++) {
+          contextDataVal = (contextDataVal << 1) | (value & 1);
+          if (contextDataPosition === bitsPerChar - 1) {
+            contextDataPosition = 0;
+            contextData.push(getCharFromInt(contextDataVal));
+            contextDataVal = 0;
+          } else {
+            contextDataPosition++;
+          }
+          value = value >> 1;
+        }
+      }
+      contextEnlargeIn--;
+      if (contextEnlargeIn === 0) {
+        contextEnlargeIn = Math.pow(2, contextNumBits);
+        contextNumBits++;
+      }
+    }
+
+    value = 2;
+    for (i = 0; i < contextNumBits; i++) {
+      contextDataVal = (contextDataVal << 1) | (value & 1);
+      if (contextDataPosition === bitsPerChar - 1) {
+        contextDataPosition = 0;
+        contextData.push(getCharFromInt(contextDataVal));
+        contextDataVal = 0;
+      } else {
+        contextDataPosition++;
+      }
+      value = value >> 1;
+    }
+
+    while (true) {
+      contextDataVal = contextDataVal << 1;
+      if (contextDataPosition === bitsPerChar - 1) {
+        contextData.push(getCharFromInt(contextDataVal));
+        break;
+      } else {
+        contextDataPosition++;
+      }
+    }
+    return contextData.join('');
+  }
+
+  function _lzDecompress(length, resetValue, getNextValue) {
+    const dictionary = [];
+    let enlargeIn = 4;
+    let dictSize = 4;
+    let numBits = 3;
+    let entry = '';
+    const result = [];
+    let i, w, bits, resb, maxpower, power, c;
+    const data = { val: getNextValue(0), position: resetValue, index: 1 };
+
+    for (i = 0; i < 3; i += 1) dictionary[i] = i;
+
+    bits = 0;
+    maxpower = Math.pow(2, 2);
+    power = 1;
+    while (power !== maxpower) {
+      resb = data.val & data.position;
+      data.position >>= 1;
+      if (data.position === 0) {
+        data.position = resetValue;
+        data.val = getNextValue(data.index++);
+      }
+      bits |= (resb > 0 ? 1 : 0) * power;
+      power <<= 1;
+    }
+
+    switch (bits) {
+      case 0:
+        bits = 0;
+        maxpower = Math.pow(2, 8);
+        power = 1;
+        while (power !== maxpower) {
+          resb = data.val & data.position;
+          data.position >>= 1;
+          if (data.position === 0) {
+            data.position = resetValue;
+            data.val = getNextValue(data.index++);
+          }
+          bits |= (resb > 0 ? 1 : 0) * power;
+          power <<= 1;
+        }
+        c = String.fromCharCode(bits);
+        break;
+      case 1:
+        bits = 0;
+        maxpower = Math.pow(2, 16);
+        power = 1;
+        while (power !== maxpower) {
+          resb = data.val & data.position;
+          data.position >>= 1;
+          if (data.position === 0) {
+            data.position = resetValue;
+            data.val = getNextValue(data.index++);
+          }
+          bits |= (resb > 0 ? 1 : 0) * power;
+          power <<= 1;
+        }
+        c = String.fromCharCode(bits);
+        break;
+      case 2:
+        return '';
+      default:
+        return null;
+    }
+    dictionary[3] = c;
+    w = c;
+    result.push(c);
+
+    while (true) {
+      if (data.index > length) return '';
+      bits = 0;
+      maxpower = Math.pow(2, numBits);
+      power = 1;
+      while (power !== maxpower) {
+        resb = data.val & data.position;
+        data.position >>= 1;
+        if (data.position === 0) {
+          data.position = resetValue;
+          data.val = getNextValue(data.index++);
+        }
+        bits |= (resb > 0 ? 1 : 0) * power;
+        power <<= 1;
+      }
+
+      switch ((c = bits)) {
+        case 0:
+          bits = 0;
+          maxpower = Math.pow(2, 8);
+          power = 1;
+          while (power !== maxpower) {
+            resb = data.val & data.position;
+            data.position >>= 1;
+            if (data.position === 0) {
+              data.position = resetValue;
+              data.val = getNextValue(data.index++);
+            }
+            bits |= (resb > 0 ? 1 : 0) * power;
+            power <<= 1;
+          }
+          dictionary[dictSize++] = String.fromCharCode(bits);
+          c = dictSize - 1;
+          enlargeIn--;
+          break;
+        case 1:
+          bits = 0;
+          maxpower = Math.pow(2, 16);
+          power = 1;
+          while (power !== maxpower) {
+            resb = data.val & data.position;
+            data.position >>= 1;
+            if (data.position === 0) {
+              data.position = resetValue;
+              data.val = getNextValue(data.index++);
+            }
+            bits |= (resb > 0 ? 1 : 0) * power;
+            power <<= 1;
+          }
+          dictionary[dictSize++] = String.fromCharCode(bits);
+          c = dictSize - 1;
+          enlargeIn--;
+          break;
+        case 2:
+          return result.join('');
+      }
+
+      if (enlargeIn === 0) {
+        enlargeIn = Math.pow(2, numBits);
+        numBits++;
+      }
+
+      if (dictionary[c]) {
+        entry = dictionary[c];
+      } else if (c === dictSize) {
+        entry = w + w.charAt(0);
+      } else {
+        return null;
+      }
+      result.push(entry);
+      dictionary[dictSize++] = w + entry.charAt(0);
+      enlargeIn--;
+      w = entry;
+      if (enlargeIn === 0) {
+        enlargeIn = Math.pow(2, numBits);
+        numBits++;
+      }
+    }
+  }
+
+  function lzCompressToEncodedURIComponentJS(input) {
+    if (input == null) return '';
+    return _lzCompress(String(input), 6, a => _LZ_KEY_STR_URI.charAt(a));
+  }
+
+  function lzDecompressFromEncodedURIComponentJS(input) {
+    if (input == null) return '';
+    if (input === '') return null;
+    const norm = String(input).replace(/ /g, '+');
+    return _lzDecompress(norm.length, 32, idx => _LZ_BASE_REV[norm.charAt(idx)]);
+  }
+
+  function encodeV7ShareHashJS(loadout) {
+    const coreRev = { SKILL_TIER: 0, WEAPON_DAMAGE: 1, ARMOR: 2 };
+    const cleanSlots = {};
+    for (const slot of ['MASK', 'BACKPACK', 'CHEST', 'GLOVES', 'HOLSTER', 'KNEEPADS']) {
+      const s = (loadout && (loadout.slots || loadout.slot_items) || {})[slot] || {};
+      const cType = String(s.core_type || (s.core_attribute && s.core_attribute.type) || 'WEAPON_DAMAGE').toUpperCase();
+      const entry = {
+        in: s.item_name || s.display_name || s.brand || '',
+        b: s.brand || s.brand_or_set || s.item_name || '',
+        r: s.rarity || 'HIGH_END',
+        ct: coreRev[cType] != null ? coreRev[cType] : 1,
+        cv: Number(s.core_val != null ? s.core_val : ((s.core_attribute && s.core_attribute.value) || 15)),
+        m: (s.minors || s.minor_attributes || []).map(x => [x.type || x.stat, Number(x.val != null ? x.val : (x.value || 0))]),
+      };
+      const talStr = typeof s.talent === 'object' && s.talent ? (s.talent.name || '') : (s.talent || '');
+      if (talStr) entry.t = talStr;
+      cleanSlots[slot] = entry;
+    }
+    const weapons = (loadout && loadout.weapons) || {};
+    const pw = (loadout && loadout.primary_weapon) || weapons.primary || "St. Elmo's Engine";
+    const sw = (loadout && loadout.secondary_weapon) || weapons.secondary || 'ACS-12';
+    const sa = (loadout && loadout.sidearm) || weapons.sidearm || 'Orbit';
+    const compact = {
+      v: 7,
+      n: (loadout && loadout.name) || 'SHD Shared Loadout',
+      sp: (loadout && loadout.specialization) || 'Gunner',
+      w: [pw, sw, sa],
+      we: Number((loadout && loadout.weapon_expertise) != null ? loadout.weapon_expertise : 27),
+      wt: (loadout && loadout.weapon_talent) || '',
+      gm: (loadout && loadout.gear_mods) || ['MOD_CHD', 'MOD_CHD', 'MOD_CHD'],
+      sk: [(loadout && loadout.skill_1) || 'Reviver Hive', (loadout && loadout.skill_2) || 'Crusader Shield'],
+      sl: cleanSlots,
+    };
+    if (loadout && loadout.notes) compact.nt = String(loadout.notes).slice(0, 360);
+    return '#/v7/' + lzCompressToEncodedURIComponentJS(JSON.stringify(compact));
+  }
+
+  function decodeV7ShareHashJS(rawStr) {
+    const clean = String(rawStr || '').trim();
+    const idx = clean.indexOf('#/v7/');
+    if (idx < 0) return null;
+    const encoded = clean.slice(idx + 5).split(/[?&\s]/)[0];
+    const jsonStr = lzDecompressFromEncodedURIComponentJS(encoded);
+    if (!jsonStr) return null;
+    const obj = JSON.parse(jsonStr);
+    const coreIdxMap = { 0: 'SKILL_TIER', 1: 'WEAPON_DAMAGE', 2: 'ARMOR' };
+    const rawSlots = obj.sl || obj.slots || {};
+    const slots = {};
+    for (const slot of ['MASK', 'BACKPACK', 'CHEST', 'GLOVES', 'HOLSTER', 'KNEEPADS']) {
+      const s = rawSlots[slot] || {};
+      const cType = s.ct != null ? (coreIdxMap[s.ct] || 'WEAPON_DAMAGE') : (s.c || s.core_type || 'WEAPON_DAMAGE');
+      slots[slot] = {
+        brand: s.b || s.brand || 'Česká Výroba s.r.o.',
+        item_name: s.in || s.n || s.item_name || s.b || slot,
+        rarity: s.r || s.rarity || 'HIGH_END',
+        core_type: cType,
+        core_val: Number(s.cv != null ? s.cv : (s.core_val || 15.0)),
+        minors: Array.isArray(s.m)
+          ? s.m.map(pair => ({ type: pair[0], val: Number(pair[1] || 0) }))
+          : (s.minors || []),
+        talent: s.t || s.talent || '',
+      };
+    }
+    const wArr = Array.isArray(obj.w) ? obj.w : [];
+    const pw = wArr[0] || obj.pw || obj.primary_weapon || "St. Elmo's Engine";
+    const sw = wArr[1] || obj.sw || 'ACS-12';
+    const sa = wArr[2] || 'Orbit';
+    return {
+      loadout_id: obj.id || `import_v7_${Date.now()}`,
+      name: obj.n || obj.name || 'Imported SHD v7 Loadout',
+      archetype: obj.archetype || 'RED_DPS',
+      specialization: obj.sp || obj.spec || obj.specialization || 'Gunner',
+      primary_weapon: pw,
+      weapons: { primary: pw, secondary: sw, sidearm: sa },
+      weapon_talent: obj.wt || obj.weapon_talent || '',
+      weapon_expertise: Number(obj.we != null ? obj.we : 27),
+      gear_mods: Array.isArray(obj.gm || obj.mods) && (obj.gm || obj.mods).length === 3 ? (obj.gm || obj.mods) : ['MOD_CHD', 'MOD_CHD', 'MOD_CHD'],
+      notes: obj.nt || obj.notes || 'Imported from SHD #/v7/ Share Link',
+      slots,
+    };
+  }
+
+  function _loadoutToConstraintRecipeJS(loadout, canonicalDb) {
+    const slots = (loadout && (loadout.slots || loadout.slot_items)) || {};
+    const brandCounts = {};
+    const anchors = [];
+    const cores = { RED: 0, BLUE: 0, YELLOW: 0 };
+    for (const slot of ['MASK', 'BACKPACK', 'CHEST', 'GLOVES', 'HOLSTER', 'KNEEPADS']) {
+      const s = slots[slot] || {};
+      const iName = String(s.item_name || s.display_name || s.brand || '').trim();
+      const pBrand = resolveParentBrandJS(s.brand || iName, canonicalDb);
+      const isEx = s.rarity === 'EXOTIC' || isExoticItemJS(iName, canonicalDb);
+      const isNamed = s.rarity === 'NAMED_HIGH_END' || Boolean(NAMED_ITEM_PARENT_BRAND[iName.toLowerCase()]);
+      if (isEx || isNamed) {
+        if (iName && !anchors.includes(iName)) anchors.push(iName);
+      }
+      if (!isEx && pBrand && pBrand !== 'Unknown') {
+        brandCounts[pBrand] = (brandCounts[pBrand] || 0) + 1;
+      }
+      const cType = String(s.core_type || (s.core_attribute && s.core_attribute.type) || 'WEAPON_DAMAGE').toUpperCase();
+      if (cType === 'TRIPLE_CORE' || iName.toLowerCase().includes('memento') || iName.toLowerCase().includes('ninjabike')) {
+        cores.RED += 1; cores.BLUE += 1; cores.YELLOW += 1;
+      } else if (cType === 'ARMOR') cores.BLUE += 1;
+      else if (cType === 'SKILL_TIER') cores.YELLOW += 1;
+      else cores.RED += 1;
+    }
+    const brandReqs = Object.entries(brandCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([brand, count]) => ({ brand, count }));
+    return {
+      brand_requirements: brandReqs,
+      exotic_or_named_anchors: anchors,
+      chest_talent: ((slots.CHEST && slots.CHEST.talent) || 'ANY'),
+      backpack_talent: ((slots.BACKPACK && slots.BACKPACK.talent) || 'ANY'),
+      target_cores: cores,
+      ideal_minors: ['CRITICAL_HIT_CHANCE', 'CRITICAL_HIT_DAMAGE'],
+      primary_weapon: (loadout && ((loadout.weapons && loadout.weapons.primary) || loadout.primary_weapon)) || "St. Elmo's Engine",
+      weapon_talent: (loadout && loadout.weapon_talent) || '',
+      weapon_expertise: Number((loadout && loadout.weapon_expertise) != null ? loadout.weapon_expertise : 27),
+      specialization: (loadout && loadout.specialization) || 'Gunner',
+      objective: 'SUSTAINED_DPS',
+      max_missing_slots: 1,
+      allow_recalibration: true,
+      top_n: 5,
+    };
+  }
+
+  function _escHtmlJS(str) {
+    return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function buildClientShareCardHtmlJS(loadout, canonicalDb) {
+    const db = canonicalDb || getSeedData()?.canonical_db || {};
+    const allSlots = ['MASK', 'BACKPACK', 'CHEST', 'GLOVES', 'HOLSTER', 'KNEEPADS'];
+    const rawSlots = (loadout && (loadout.slots || loadout.slot_items)) || {};
+    const slotMap = {};
+    for (const s of allSlots) {
+      slotMap[s] = normalizeWorkbenchSlotJS(s, rawSlots[s], db);
+    }
+    const pWeap = (loadout && ((loadout.weapons && loadout.weapons.primary) || loadout.primary_weapon)) || "St. Elmo's Engine";
+    const sWeap = (loadout && loadout.weapons && loadout.weapons.secondary) || 'ACS-12';
+    const spec = (loadout && loadout.specialization) || 'Gunner';
+    const wExp = Number((loadout && loadout.weapon_expertise) != null ? loadout.weapon_expertise : 27);
+    const wTal = (loadout && loadout.weapon_talent) || '';
+    const mods = (loadout && Array.isArray(loadout.gear_mods) && loadout.gear_mods.length === 3) ? loadout.gear_mods : ['MOD_CHD', 'MOD_CHD', 'MOD_CHD'];
+    const pseudo = { name: (loadout && loadout.name) || 'SHD Loadout', role: (loadout && loadout.archetype) || 'RED_DPS', specialization: spec, primary_weapons: [pWeap] };
+    const { bal, bCores } = evaluateSlotMapBallisticsJS(slotMap, pseudo, db, wExp, wTal || null, mods);
+    const shareHash = encodeV7ShareHashJS(loadout);
+
+    const tilesHtml = allSlots.map(slot => {
+      const sv = slotMap[slot];
+      const border = sv.rarity === 'EXOTIC' ? '#e11d48' : sv.rarity === 'GEAR_SET' ? '#10b981' : sv.rarity === 'NAMED_HIGH_END' ? '#facc15' : '#ff6b00';
+      const cDot = sv.core_type === 'ARMOR' ? '🔵' : sv.core_type === 'SKILL_TIER' ? '🟡' : sv.core_type === 'TRIPLE_CORE' ? '🌈' : '🔴';
+      const minors = (sv.minor_attributes || []).map(m => `<div>• ${_escHtmlJS(String(m.type || '').replace(/_/g, ' '))}: <b>${m.value}</b></div>`).join('');
+      return `
+        <div style="background:#111827;border:1px solid #273552;border-top:3px solid ${border};border-radius:6px;padding:8px 10px;">
+          <div style="display:flex;justify-content:space-between;font-size:10px;color:#94a3b8;font-weight:800;">
+            <span>${slot}</span><span>${_escHtmlJS(sv.rarity)}</span>
+          </div>
+          <div style="font-size:13px;font-weight:800;color:#fff;margin-top:2px;">${_escHtmlJS(sv.item_name)}</div>
+          <div style="font-size:10.5px;color:#ff9e4a;margin-bottom:4px;">${_escHtmlJS(sv.brand)}</div>
+          <div style="font-size:11px;color:#e2e8f0;">
+            <div><b>${cDot} ${_escHtmlJS(sv.core_type)} (${sv.core_val})</b></div>
+            ${minors}
+            ${sv.talent ? `<div style="color:#facc15;margin-top:3px;">★ ${_escHtmlJS(sv.talent)}</div>` : ''}
+          </div>
+        </div>`;
+    }).join('');
+
+    const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>${_escHtmlJS(loadout.name || 'SHD Tactical Share Card')}</title></head>
+<body style="margin:0;padding:14px;background:#070a10;color:#f1f5f9;font-family:'Segoe UI',system-ui,sans-serif;">
+  <div style="max-width:860px;margin:0 auto;background:#0e1420;border:1px solid #ff6b00;border-radius:10px;padding:14px 16px;">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border-bottom:1px solid #273552;padding-bottom:10px;margin-bottom:12px;flex-wrap:wrap;">
+      <div>
+        <div style="font-size:10px;font-weight:800;color:#ff6b00;letter-spacing:1px;">SHD TACTICAL COMMAND v7.0 // BUILD SHARE CARD</div>
+        <h1 style="margin:3px 0 4px 0;font-size:19px;color:#fff;">${_escHtmlJS(loadout.name || 'Custom SHD Build')}</h1>
+        <div style="font-size:11.5px;color:#94a3b8;">🎖️ ${_escHtmlJS(spec)} • 🔫 ${_escHtmlJS(pWeap)} (Exp ${wExp}${wTal ? ` • ${_escHtmlJS(wTal)}` : ''}) • Secondary: ${_escHtmlJS(sWeap)}</div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-size:12px;font-weight:800;color:#facc15;">CORES: 🔴 ${bCores.RED}R / 🔵 ${bCores.BLUE}B / 🟡 ${bal.effective_yellow_tiers}Y</div>
+        <div style="font-size:11px;color:#2dd4bf;margin-top:3px;">Mods: ${_escHtmlJS(mods.join(' + '))}</div>
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px;">
+      <div style="background:#151e30;border:1px solid #273552;border-radius:6px;padding:7px 9px;"><div style="font-size:10px;color:#94a3b8;">BURST DPS</div><div style="font-size:17px;font-weight:900;color:#ff6b00;">${((bal.burst_dps || 0) / 1e6).toFixed(2)}M</div></div>
+      <div style="background:#151e30;border:1px solid #273552;border-radius:6px;padding:7px 9px;"><div style="font-size:10px;color:#94a3b8;">SUSTAINED DPS</div><div style="font-size:17px;font-weight:900;color:#22c55e;">${((bal.sustained_dps || 0) / 1e6).toFixed(2)}M</div></div>
+      <div style="background:#151e30;border:1px solid #273552;border-radius:6px;padding:7px 9px;"><div style="font-size:10px;color:#94a3b8;">CHC / CHD</div><div style="font-size:17px;font-weight:900;color:#f1f5f9;">${Number(bal.chc_pct || 0).toFixed(1)}% / ${Number(bal.chd_pct || 0).toFixed(0)}%</div></div>
+      <div style="background:#151e30;border:1px solid #273552;border-radius:6px;padding:7px 9px;"><div style="font-size:10px;color:#94a3b8;">ARMOR / HEROIC TTK</div><div style="font-size:16px;font-weight:900;color:#38bdf8;">${((bal.total_armor || 0) / 1e6).toFixed(2)}M • ${Number(bal.ttk_heroic_named_sec || 0).toFixed(2)}s</div></div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px;">${tilesHtml}</div>
+    <div style="font-size:10px;color:#94a3b8;word-break:break-all;border-top:1px solid #273552;padding-top:7px;">Share Hash: <code style="color:#93c5fd;">${_escHtmlJS(shareHash)}</code></div>
+  </div>
+</body></html>`;
+    return { html, share_url: shareHash, ballistics: bal };
+  }
+
+  const _NON_RED_DEFAULT_CORE_BRANDS = {
+    'lengmo': 'ARMOR',
+    'palisade steelworks': 'ARMOR',
+    'brazos de arcabuz': 'ARMOR',
+    'belstone armory': 'ARMOR',
+    'golan gear ltd': 'ARMOR',
+    'habsburg guard': 'ARMOR',
+    'electrique': 'SKILL_TIER',
+    'uzina getica': 'ARMOR',
+    'gila guard': 'ARMOR',
+    'badger tuff': 'ARMOR',
+    '5.11 tactical': 'ARMOR',
+    'yaahl gear': 'ARMOR',
+    'richter & kaiser gmbh': 'SKILL_TIER',
+    'alps summit armament': 'SKILL_TIER',
+    'murakami industries': 'SKILL_TIER',
+    'empress international': 'SKILL_TIER',
+    'hana-u corporation': 'SKILL_TIER',
+    'wyvern wear': 'SKILL_TIER',
+    'china light industries corporation': 'SKILL_TIER',
+    'cavalier': 'ARMOR',
+  };
+
+  const _UNICORN_DPS_TALENTS = new Set([
+    'obliterate', 'glass cannon', 'perfect glass cannon', 'spotter', 'perfect spotter', 'closer',
+    'headhunter', 'perfect headhunter', 'chainkiller', 'unstoppable force', 'perfect unstoppable force',
+    'perfectly unstoppable force', 'vigilance', 'perfect vigilance', 'bloodsucker', 'perfect bloodsucker',
+    'adrenaline rush', 'perfect adrenaline rush', 'companion', 'perfect companion', 'wicked',
+    'composure', 'concussion', 'intimidate', 'perfect intimidate', 'focus', 'perfect focus', 'braced',
+  ]);
+  const _UNICORN_SNIPER_TALENTS = new Set([
+    'headhunter', 'perfect headhunter', 'chainkiller', 'vigilance', 'perfect vigilance',
+    'glass cannon', 'perfect glass cannon', 'composure', 'concussion',
+  ]);
+  const _UNICORN_SKILL_TALENTS = new Set([
+    'glass cannon', 'perfect glass cannon', 'kinetic momentum', 'tag team', 'overwatch',
+    'tech support', 'perfect tech support', 'shock and awe', 'perfect shock and awe',
+    'combined arms', 'perfect combined arms', 'calculated', 'creeping death', 'perfect creeping death',
+  ]);
+
+  function _resolveBrandDefaultCoreJS(brandName, canonicalDb) {
+    const bLow = String(brandName || '').trim().toLowerCase();
+    const db = canonicalDb || getSeedData()?.canonical_db || {};
+    for (const [k, v] of iterCanonicalEntriesJS(db.brand_sets)) {
+      if (k.toLowerCase() === bLow && (v.default_core || v.core)) return String(v.default_core || v.core).toUpperCase();
+    }
+    for (const [k, v] of iterCanonicalEntriesJS(db.named_items)) {
+      if (k.toLowerCase() === bLow && (v.default_core || v.core)) return String(v.default_core || v.core).toUpperCase();
+    }
+    if (_NON_RED_DEFAULT_CORE_BRANDS[bLow]) return _NON_RED_DEFAULT_CORE_BRANDS[bLow];
+    return 'WEAPON_DAMAGE';
+  }
+
+  function detectUnicornRecalBridgeJS(item, canonicalDb) {
+    if (!item || inferItemCategoryJS(item) !== 'ARMOR') return null;
+    const db = canonicalDb || getSeedData()?.canonical_db || {};
+    const rarity = String(item.rarity || 'HIGH_END').toUpperCase();
+    if (rarity === 'EXOTIC' || isExoticItemJS(item, db)) return null;
+
+    const rawName = String(item.item_name || item.brand_or_set || '').trim();
+    const rawBrand = String(item.brand_or_set || rawName).trim();
+    const parentBrand = resolveParentBrandJS(NAMED_ITEM_PARENT_BRAND[rawName.toLowerCase()] ? rawName : rawBrand, db);
+    const pLow = parentBrand.toLowerCase();
+    const isGs = rarity === 'GEAR_SET' || isGearSetBrandJS(parentBrand, db);
+    if (isGs && pLow !== 'cavalier') return null;
+
+    const core = item.core_attribute || {};
+    const minors = Array.isArray(item.minor_attributes) ? item.minor_attributes : [];
+    const talentObj = item.talent || {};
+    const minorRecaled = minors.some(m => Boolean(m.recal || m.is_recalibrated));
+    const talentRecaled = Boolean(talentObj.recal || talentObj.is_recalibrated);
+    if (minorRecaled || talentRecaled) return null;
+
+    const mTypes = new Set(minors.map(m => String(m.type || m.stat || '').toUpperCase()).filter(Boolean));
+    const ratios = minors.map(m => {
+      const mt = String(m.type || m.stat || '').toUpperCase();
+      const maxV = MINOR_MAX[mt] || 10.0;
+      return maxV > 0 ? Math.min(1.15, Number(m.value || 0) / maxV) : 0;
+    });
+    const avgRatio = ratios.length ? ratios.reduce((a, b) => a + b, 0) / ratios.length : 0;
+    const slotUp = String(item.slot || '').toUpperCase();
+    const talName = String(typeof talentObj === 'object' ? (talentObj.name || '') : talentObj).trim().toLowerCase();
+    const needsTalentCheck = slotUp === 'CHEST' || slotUp === 'BACKPACK';
+    const defCore = _resolveBrandDefaultCoreJS(parentBrand, db);
+
+    // 1. UNICORN_RED_CRIT_BRIDGE
+    if (
+      !isGs &&
+      (defCore === 'ARMOR' || defCore === 'SKILL_TIER') &&
+      mTypes.has('CRITICAL_HIT_CHANCE') &&
+      mTypes.has('CRITICAL_HIT_DAMAGE') &&
+      avgRatio >= 0.78 &&
+      (!needsTalentCheck || _UNICORN_DPS_TALENTS.has(talName))
+    ) {
+      return {
+        unicorn_type: 'UNICORN_RED_CRIT_BRIDGE',
+        badge: '🦄 UNICORN RECAL-BRIDGE',
+        headline: `${parentBrand} ${slotUp} Natural CHC+CHD (${Math.round(avgRatio * 100)}% Avg)`,
+        action: '🔧 Flip Core -> +15% Weapon Damage (Preserve Natural CHC+CHD)',
+        rarity_odds: needsTalentCheck ? '~1 in 1,500+' : '~1 in 250+',
+        target_core: 'WEAPON_DAMAGE',
+      };
+    }
+
+    // 2. UNICORN_SNIPER_BRIDGE
+    if (
+      !isGs &&
+      (defCore === 'ARMOR' || defCore === 'SKILL_TIER') &&
+      mTypes.has('HEADSHOT_DAMAGE') &&
+      (mTypes.has('WEAPON_HANDLING') || mTypes.has('CRITICAL_HIT_CHANCE')) &&
+      avgRatio >= 0.78 &&
+      (!needsTalentCheck || _UNICORN_SNIPER_TALENTS.has(talName))
+    ) {
+      return {
+        unicorn_type: 'UNICORN_SNIPER_BRIDGE',
+        badge: '🦄 UNICORN SNIPER BRIDGE',
+        headline: `${parentBrand} ${slotUp} Natural HSD+Handling (${Math.round(avgRatio * 100)}% Avg)`,
+        action: '🔧 Flip Core -> +15% Weapon Damage (Headhunter Sniper Unicorn)',
+        rarity_odds: needsTalentCheck ? '~1 in 1,800+' : '~1 in 300+',
+        target_core: 'WEAPON_DAMAGE',
+      };
+    }
+
+    // 3. UNICORN_EXPLOSIVE_YELLOW_BRIDGE
+    const explosiveBrands = new Set(['grupo sombra s.a.', 'palisade steelworks', 'golan gear ltd', 'belstone armory']);
+    if (
+      !isGs &&
+      explosiveBrands.has(pLow) &&
+      (defCore === 'WEAPON_DAMAGE' || defCore === 'ARMOR') &&
+      mTypes.has('SKILL_DAMAGE') &&
+      (mTypes.has('SKILL_HASTE') || mTypes.has('STATUS_EFFECTS')) &&
+      avgRatio >= 0.78 &&
+      (!needsTalentCheck || _UNICORN_SKILL_TALENTS.has(talName))
+    ) {
+      return {
+        unicorn_type: 'UNICORN_EXPLOSIVE_YELLOW_BRIDGE',
+        badge: '🦄 UNICORN SKILL/EXPLOSIVE',
+        headline: `${parentBrand} ${slotUp} Natural Skill DMG + Haste/Status`,
+        action: '🔧 Flip Core -> +1 Skill Tier (Explosive/Skill Hybrid Unicorn)',
+        rarity_odds: needsTalentCheck ? '~1 in 1,400+' : '~1 in 240+',
+        target_core: 'SKILL_TIER',
+      };
+    }
+
+    // 4. UNICORN_HAZPRO_BRIDGE
+    const hazBrands = new Set(['česká výroba s.r.o.', 'yaahl gear', 'cavalier']);
+    if (
+      (hazBrands.has(pLow) || rawName.toLowerCase().includes('hollow man')) &&
+      mTypes.has('HAZARD_PROTECTION') &&
+      (mTypes.has('CRITICAL_HIT_CHANCE') || mTypes.has('CRITICAL_HIT_DAMAGE') || isGs) &&
+      avgRatio >= 0.80
+    ) {
+      return {
+        unicorn_type: 'UNICORN_HAZPRO_BRIDGE',
+        badge: '🦄 UNICORN HAZPRO BRIDGE',
+        headline: `${parentBrand} ${slotUp} Natural HazPro+Crit Bridge`,
+        action: '🔧 Keep Natural HazPro+Crit Bridge (Backfire/Raid Tank Unicorn)',
+        rarity_odds: '~1 in 400+',
+        target_core: core.type || defCore,
+      };
+    }
+
+    return null;
+  }
+
+  function _matchesCustomWishlistRuleJS(item, rule, canonicalDb) {
+    if (!rule || rule.enabled === false || rule.rule_type !== 'CUSTOM_SLOT_RULE') return false;
+    const slotRule = String(rule.slot || 'ANY').toUpperCase();
+    if (slotRule && slotRule !== 'ANY' && String(item.slot || '').toUpperCase() !== slotRule) return false;
+
+    if (rule.brand_or_set) {
+      if (!matchBrandOrItemJS(item, [rule.brand_or_set], canonicalDb)) return false;
+    }
+
+    const powerPct = Math.round(computeItemPowerRatioJS(item) * 1000) / 10;
+    if (rule.min_power_pct != null && powerPct < Number(rule.min_power_pct) - 1.0) return false;
+
+    const mTypes = new Set((item.minor_attributes || []).map(m => String(m.type || m.stat || '').toUpperCase()));
+    const desiredMinors = Array.isArray(rule.desired_minors) ? rule.desired_minors.map(x => String(x).toUpperCase()).filter(Boolean) : [];
+    const c = item.core_attribute || {};
+    const talObj = item.talent || {};
+    const isVirgin = !(c.recal || c.is_recalibrated) && !(item.minor_attributes || []).some(m => m.recal || m.is_recalibrated) && !(talObj.recal || talObj.is_recalibrated);
+
+    let mismatches = 0;
+    const desCore = String(rule.desired_core || 'ANY').toUpperCase();
+    if (desCore && desCore !== 'ANY' && String(c.type || '').toUpperCase() !== desCore) mismatches += 1;
+    for (const dm of desiredMinors) {
+      if (!mTypes.has(dm)) mismatches += 1;
+    }
+    const desTal = String(rule.desired_talent || '').trim().toLowerCase();
+    const curTal = String(talObj.name || '').trim().toLowerCase();
+    if (desTal && (!curTal || (!curTal.includes(desTal) && !desTal.includes(curTal)))) mismatches += 1;
+
+    return mismatches === 0 || (mismatches === 1 && isVirgin && String(item.rarity || '').toUpperCase() !== 'EXOTIC');
+  }
+
+  function _findExpertiseEntryJS(item, expertiseItems, canonicalDb) {
+    const arr = Array.isArray(expertiseItems) ? expertiseItems : [];
+    if (!arr.length || !item) return null;
+    const rawName = String(item.item_name || '').trim().toLowerCase();
+    const rawBrand = String(item.brand_or_set || '').trim().toLowerCase();
+    const pBrand = resolveParentBrandJS(rawBrand || rawName, canonicalDb).toLowerCase();
+    const tokens = [rawName, rawBrand, pBrand].filter(Boolean);
+    for (const e of arr) {
+      const en = String(e.name || '').trim().toLowerCase();
+      const ek = String(e.item_key || '').trim().toLowerCase();
+      if (tokens.some(t => t === en || t === ek || (en.length >= 4 && t.includes(en)) || (t.length >= 4 && en.includes(t)))) {
+        return e;
+      }
+    }
+    return null;
+  }
+
+  function evaluateLootFlagsJS(item, inventory = [], state = {}) {
+    const db = (state && state.canonical) || getSeedData()?.canonical_db || {};
+    const wishlists = Array.isArray(state && state.wishlists) ? state.wishlists.filter(w => w && w.enabled !== false) : [];
+    const usageMap = (state && state.item_usage) || {};
+    const usages = (item && item.item_id && usageMap[item.item_id]) || [];
+    const trashIds = new Set(((state && state.deconstruct_candidates) || []).map(d => d.item_id));
+    const powerPct = Math.round(computeItemPowerRatioJS(item || {}) * 1000) / 10;
+    const alreadyInArmory = Boolean(item && item.item_id && (inventory || []).some(x => x.item_id === item.item_id));
+
+    const pinnedBuildIds = new Set(wishlists.filter(w => w.rule_type === 'PINNED_BUILD').map(w => String(w.target_id || '').toLowerCase()));
+    const pinnedLoadoutIds = new Set(wishlists.filter(w => w.rule_type === 'PINNED_LOADOUT').map(w => String(w.target_id || '').toLowerCase()));
+    const pinnedLabels = wishlists.filter(w => w.rule_type !== 'CUSTOM_SLOT_RULE').map(w => String(w.label || '').toLowerCase());
+
+    // Tier 1: Custom Wishlist Bounty Rule or Pinned Build/Loadout Contributor
+    const matchedCustom = wishlists.find(r => _matchesCustomWishlistRuleJS(item, r, db));
+    if (matchedCustom) {
+      return {
+        tier: 1,
+        verdict: 'WISHLIST_UPGRADE',
+        badge: '📌 WISHLIST UPGRADE',
+        headline: `Matches Custom Bounty: ${matchedCustom.label}`,
+        detail: `${powerPct}% roll matches your pinned bounty criteria.`,
+        power_pct: powerPct,
+        play_upgrade_chime: true,
+        audio_cue: 'UPGRADE',
+        already_in_armory: alreadyInArmory,
+        expertise_info: null,
+        unicorn_info: null,
+      };
+    }
+
+    const pinnedUsage = usages.find(u => {
+      const bid = String(u.build_id || '').toLowerCase();
+      const bnm = String(u.build_name || '').toLowerCase();
+      return (
+        pinnedBuildIds.has(bid) ||
+        pinnedLoadoutIds.has(bid) ||
+        [...pinnedBuildIds].some(pid => pid && bid.includes(pid)) ||
+        pinnedLabels.some(lbl => lbl && (bnm.includes(lbl) || lbl.includes(bnm)))
+      );
+    });
+    if (pinnedUsage) {
+      return {
+        tier: 1,
+        verdict: 'WISHLIST_UPGRADE',
+        badge: '📌 WISHLIST UPGRADE',
+        headline: `Active Piece in Pinned Build: ${pinnedUsage.build_name}`,
+        detail: `${pinnedUsage.score || powerPct}% match • ${pinnedUsage.tinker || 'Protected by Pinned Wishlist'}`,
+        power_pct: powerPct,
+        play_upgrade_chime: true,
+        audio_cue: 'UPGRADE',
+        already_in_armory: alreadyInArmory,
+        expertise_info: null,
+        unicorn_info: null,
+      };
+    }
+
+    // Tier 2: Unicorn Recal-Bridge
+    const unicorn = detectUnicornRecalBridgeJS(item, db);
+    if (unicorn) {
+      return {
+        tier: 2,
+        verdict: 'UNICORN_KEEPER',
+        badge: unicorn.badge || '🦄 UNICORN RECAL-BRIDGE',
+        headline: unicorn.headline,
+        detail: `${unicorn.action} (${unicorn.rarity_odds || 'Ultra-Rare'})`,
+        power_pct: powerPct,
+        play_upgrade_chime: true,
+        audio_cue: 'UNICORN',
+        already_in_armory: alreadyInArmory,
+        expertise_info: null,
+        unicorn_info: unicorn,
+      };
+    }
+
+    // Tier 3: Unpinned Meta Fit / In-Game Loadout / High-Roll Archetype Keeper
+    const igLoadouts = Array.isArray(item && item.in_game_loadouts) ? item.in_game_loadouts : [];
+    if (usages.length > 0 || igLoadouts.length > 0) {
+      const topU = usages[0];
+      return {
+        tier: 3,
+        verdict: 'META_FIT',
+        badge: '🎯 UNPINNED META FIT',
+        headline: topU ? `Fits Meta Build: ${topU.build_name}` : `Protected In-Game Loadout (${igLoadouts[0]})`,
+        detail: topU ? `${topU.score || powerPct}% match • ${topU.tinker || 'Ready'}` : 'Locked in an active in-game loadout.',
+        power_pct: powerPct,
+        play_upgrade_chime: false,
+        audio_cue: 'NONE',
+        already_in_armory: alreadyInArmory,
+        expertise_info: null,
+        unicorn_info: null,
+      };
+    }
+
+    const rarity = String((item && item.rarity) || 'HIGH_END').toUpperCase();
+    if (!trashIds.has(item && item.item_id) && (rarity === 'EXOTIC' || rarity === 'NAMED_HIGH_END' || item.is_prototype || powerPct >= 93.0)) {
+      return {
+        tier: 3,
+        verdict: 'ARCHETYPE_KEEPER',
+        badge: '🎯 UNPINNED META FIT',
+        headline: `${rarity === 'EXOTIC' ? 'Exotic' : rarity === 'NAMED_HIGH_END' ? 'Named' : 'High-Roll'} Archetype Keeper (${powerPct}%)`,
+        detail: 'Strong roll worth holding for alternative loadouts.',
+        power_pct: powerPct,
+        play_upgrade_chime: false,
+        audio_cue: 'NONE',
+        already_in_armory: alreadyInArmory,
+        expertise_info: null,
+        unicorn_info: null,
+      };
+    }
+
+    // Tier 4: Donate to Expertise (Not Proficient)
+    const expItems = (state && state.expertise && state.expertise.items) || [];
+    const expEntry = _findExpertiseEntryJS(item, expItems, db);
+    if (expEntry && !expEntry.is_proficient) {
+      const rk = Number(expEntry.rank || 0);
+      return {
+        tier: 4,
+        verdict: 'DONATE_EXPERTISE',
+        badge: `⭐ DONATE TO EXPERTISE (Rank ${rk}/10)`,
+        headline: `${expEntry.name} is NOT Proficient (${rk}/10) — Donate at Tinkering Bench!`,
+        detail: 'Do not crush for raw materials — donate toward Expertise 500/500.',
+        power_pct: powerPct,
+        play_upgrade_chime: false,
+        audio_cue: 'NONE',
+        already_in_armory: alreadyInArmory,
+        expertise_info: expEntry,
+        unicorn_info: null,
+      };
+    }
+
+    // Tier 5: Safe Junk / Crush
+    return {
+      tier: 5,
+      verdict: 'SAFE_CRUSH',
+      badge: '🗑️ SAFE JUNK',
+      headline: `Safe to Mark Junk / Deconstruct (${powerPct}% Roll)`,
+      detail: 'Unused in pinned wishlists/meta builds and not a Unicorn or needed Expertise donation.',
+      power_pct: powerPct,
+      play_upgrade_chime: false,
+      audio_cue: 'NONE',
+      already_in_armory: alreadyInArmory,
+      expertise_info: expEntry || null,
+      unicorn_info: null,
+    };
+  }
+
+  const _ANCHOR_SLOT_MAP_JS = {
+    "coyote's mask": 'MASK',
+    'catharsis': 'MASK',
+    'vile': 'MASK',
+    'the catalyst': 'MASK',
+    'hollow man': 'MASK',
+    'the hollow man': 'MASK',
+    'chill out': 'MASK',
+    'punch drunk': 'MASK',
+    'memento': 'BACKPACK',
+    'ninjabike messenger backpack': 'BACKPACK',
+    'backbone': 'BACKPACK',
+    'the gift': 'BACKPACK',
+    'matador': 'BACKPACK',
+    'force multiplier': 'BACKPACK',
+    'liquid engineer': 'BACKPACK',
+    'the courier': 'BACKPACK',
+    'the sacrifice': 'CHEST',
+    'chainkiller': 'CHEST',
+    'closer': 'CHEST',
+    'cherished': 'CHEST',
+    "contractor's gloves": 'GLOVES',
+    "eagle's grasp": 'GLOVES',
+    'btsu datagloves': 'GLOVES',
+    "picaro's holster": 'HOLSTER',
+    'waveform': 'HOLSTER',
+    "dodge city gunslinger's holster": 'HOLSTER',
+    "centurion's scabbard": 'HOLSTER',
+    "fox's prayer": 'KNEEPADS',
+    'turmoil': 'KNEEPADS',
+    "emperor's guard": 'KNEEPADS',
+    "sawyer's kneepads": 'KNEEPADS',
+  };
+
+  function solvePermutationsJS(recipe = {}, ownedItems = [], canonicalDb = null) {
+    const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const db = canonicalDb || getSeedData()?.canonical_db || {};
+    const allSlots = ['MASK', 'BACKPACK', 'CHEST', 'GLOVES', 'HOLSTER', 'KNEEPADS'];
+
+    const rawBrandReqs = Array.isArray(recipe.brand_requirements)
+      ? recipe.brand_requirements
+      : (Array.isArray(recipe.required_sets) ? recipe.required_sets : []);
+    const brandReqs = rawBrandReqs
+      .map(r => ({ brand: r && (r.brand || r.brand_or_set || ''), count: Number((r && r.count) || 0) }))
+      .filter(r => r.brand && r.count > 0);
+    const anchors = (recipe.exotic_or_named_anchors || []).map(a => String(a).trim()).filter(Boolean);
+    const chestTalReq = String(recipe.chest_talent || 'ANY').trim();
+    const bpTalReq = String(recipe.backpack_talent || 'ANY').trim();
+    const targetCores = recipe.target_cores && typeof recipe.target_cores === 'object' ? recipe.target_cores : null;
+    const idealMinors = Array.isArray(recipe.ideal_minors) && recipe.ideal_minors.length ? recipe.ideal_minors : ['CRITICAL_HIT_CHANCE', 'CRITICAL_HIT_DAMAGE'];
+    const pWeap = String(recipe.primary_weapon || "St. Elmo's Engine");
+    const wTal = recipe.weapon_talent || null;
+    const wExp = Number(recipe.weapon_expertise != null ? recipe.weapon_expertise : 27);
+    const spec = String(recipe.specialization || 'Gunner');
+    const objective = String(recipe.objective || 'SUSTAINED_DPS').toUpperCase();
+    const maxMissing = Math.max(0, Math.min(2, Number(recipe.max_missing_slots != null ? recipe.max_missing_slots : 1)));
+    const allowRecal = recipe.allow_recalibration !== false;
+    const excludedIds = new Set(recipe.excluded_item_ids || []);
+    const topN = Math.max(1, Math.min(10, Number(recipe.top_n || 5)));
+
+    // Resolve slot locks for anchors
+    const anchorBySlot = {};
+    for (const a of anchors) {
+      const aLow = a.toLowerCase();
+      let aSlot = _ANCHOR_SLOT_MAP_JS[aLow] || null;
+      if (!aSlot) {
+        for (const [k, m] of [...iterCanonicalEntriesJS(db.exotics), ...iterCanonicalEntriesJS(db.named_items)]) {
+          if (k.toLowerCase() === aLow && m.slot) { aSlot = String(m.slot).toUpperCase(); break; }
+        }
+      }
+      if (aSlot && allSlots.includes(aSlot)) anchorBySlot[aSlot] = a;
+    }
+
+    const reqBrandsMap = {};
+    for (const br of brandReqs) {
+      const pB = resolveParentBrandJS(br.brand, db);
+      reqBrandsMap[pB] = (reqBrandsMap[pB] || 0) + Number(br.count);
+    }
+
+    const desiredCore = objective === 'SKILL_DAMAGE'
+      ? 'SKILL_TIER'
+      : (targetCores && targetCores.BLUE >= 4 ? 'ARMOR' : 'WEAPON_DAMAGE');
+
+    const slotCandidates = {};
+    for (const slot of allSlots) {
+      const lockedAnchor = anchorBySlot[slot] || null;
+      const slotOwned = (ownedItems || []).filter(it => inferItemCategoryJS(it) === 'ARMOR' && String(it.slot || '').toUpperCase() === slot && !excludedIds.has(it.item_id));
+      const cands = [];
+
+      for (const it of slotOwned) {
+        const normBase = normalizeWorkbenchSlotJS(slot, it, db);
+        if (lockedAnchor && !matchBrandOrItemJS(it, [lockedAnchor], db)) continue;
+
+        const cObj = it.core_attribute || {};
+        const mRaw = it.minor_attributes || [];
+        const tObj = it.talent || {};
+        const coreRec = Boolean(cObj.recal || cObj.is_recalibrated);
+        const minRecs = mRaw.map(m => Boolean(m.recal || m.is_recalibrated));
+        const talRec = Boolean(tObj.recal || tObj.is_recalibrated);
+        const isVirgin = !coreRec && !minRecs.some(Boolean) && !talRec;
+        const isEx = normBase.rarity === 'EXOTIC' || isExoticItemJS(normBase.item_name, db);
+        const isPerfect = Boolean(tObj.is_perfect) || isEx || normBase.rarity === 'GEAR_SET';
+
+        const variants = [{ slotObj: normBase, wrench: '', isFarm: false, isEx }];
+        if (allowRecal && !isEx) {
+          if ((isVirgin || coreRec) && normBase.core_type !== desiredCore && normBase.core_type !== 'TRIPLE_CORE') {
+            const v = JSON.parse(JSON.stringify(normBase));
+            v.core_type = desiredCore;
+            v.core_val = CORE_MAX[desiredCore] || 15.0;
+            variants.push({ slotObj: v, wrench: `${slot}: 🔧 Recalibrate Core -> Max ${desiredCore.replace(/_/g, ' ')}`, isFarm: false, isEx });
+          }
+          if ((slot === 'CHEST' || slot === 'BACKPACK') && !isPerfect && (isVirgin || talRec)) {
+            const reqT = slot === 'CHEST' ? chestTalReq : bpTalReq;
+            if (reqT && reqT !== 'ANY' && reqT !== 'SET_CHEST' && reqT !== 'SET_BACKPACK' && !normBase.talent.toLowerCase().includes(reqT.toLowerCase())) {
+              const v = JSON.parse(JSON.stringify(normBase));
+              v.talent = reqT;
+              variants.push({ slotObj: v, wrench: `${slot}: 🔧 Recalibrate Talent -> ${reqT}`, isFarm: false, isEx });
+            }
+          }
+        }
+
+        // Heuristic pre-score to keep top variants per slot fast
+        for (const vr of variants) {
+          const bMatch = reqBrandsMap[vr.slotObj.brand] ? 30 : 0;
+          const aMatch = lockedAnchor ? 40 : 0;
+          const cMatch = vr.slotObj.core_type === desiredCore || vr.slotObj.core_type === 'TRIPLE_CORE' ? 12 : 4;
+          const mScore = (vr.slotObj.minor_attributes || []).reduce((acc, m) => acc + (idealMinors.includes(m.type) ? 8 : 2), 0);
+          vr.hScore = bMatch + aMatch + cMatch + mScore + computeItemPowerRatioJS(it) * 10;
+          cands.push(vr);
+        }
+      }
+
+      // Add synthetic FARM_TARGET placeholders if maxMissing > 0
+      if (maxMissing > 0) {
+        const farmNames = [];
+        if (lockedAnchor) farmNames.push(lockedAnchor);
+        else {
+          for (const rb of Object.keys(reqBrandsMap)) farmNames.push(rb);
+          if (!farmNames.length) farmNames.push('Česká Výroba s.r.o.');
+        }
+        for (const fn of farmNames.slice(0, 4)) {
+          const pB = resolveParentBrandJS(fn, db);
+          const isExF = isExoticItemJS(fn, db);
+          const isGsF = isGearSetBrandJS(pB, db);
+          const isNamedF = Boolean(NAMED_ITEM_PARENT_BRAND[fn.toLowerCase()]);
+          const slotTal = (slot === 'CHEST' && chestTalReq && !['ANY', 'SET_CHEST'].includes(chestTalReq))
+            ? chestTalReq
+            : (slot === 'BACKPACK' && bpTalReq && !['ANY', 'SET_BACKPACK'].includes(bpTalReq))
+            ? bpTalReq
+            : '';
+          const farmNorm = normalizeWorkbenchSlotJS(slot, {
+            item_id: null,
+            item_name: formatTargetPieceNameJS(fn, slot, db),
+            brand: pB,
+            rarity: isExF ? 'EXOTIC' : isGsF ? 'GEAR_SET' : isNamedF ? 'NAMED_HIGH_END' : 'HIGH_END',
+            core_type: (fn.toLowerCase().includes('memento') || fn.toLowerCase().includes('ninjabike')) ? 'TRIPLE_CORE' : desiredCore,
+            core_val: CORE_MAX[desiredCore] || 15.0,
+            minors: (isGsF ? idealMinors.slice(0, 1) : idealMinors.slice(0, 2)).map(m => ({ type: m, val: MINOR_MAX[m] || 10.0 })),
+            talent: slotTal,
+          }, db);
+          farmNorm.status = 'FARM_TARGET';
+          cands.push({ slotObj: farmNorm, wrench: '', isFarm: true, isEx: isExF, hScore: 22 });
+        }
+      }
+
+      cands.sort((a, b) => (a.isFarm ? 1 : 0) - (b.isFarm ? 1 : 0) || b.hScore - a.hScore);
+      slotCandidates[slot] = cands.slice(0, 10);
+    }
+
+    // Beam search across the 6 slots
+    let beam = [{ slots: {}, wrenches: [], missing: 0, exotics: 0, brands: {}, hTotal: 0 }];
+    let combosEvaluated = 0;
+
+    for (let si = 0; si < allSlots.length; si++) {
+      const slot = allSlots[si];
+      const nextBeam = [];
+      const cands = slotCandidates[slot] || [];
+      for (const state of beam) {
+        for (const c of cands) {
+          const nMiss = state.missing + (c.isFarm ? 1 : 0);
+          if (nMiss > maxMissing) continue;
+          const nEx = state.exotics + (c.isEx ? 1 : 0);
+          if (nEx > 1) continue;
+          const nBrands = { ...state.brands };
+          const bKey = c.slotObj.brand;
+          nBrands[bKey] = (nBrands[bKey] || 0) + 1;
+          nextBeam.push({
+            slots: { ...state.slots, [slot]: c.slotObj },
+            wrenches: c.wrench ? [...state.wrenches, c.wrench] : state.wrenches,
+            missing: nMiss,
+            exotics: nEx,
+            brands: nBrands,
+            hTotal: state.hTotal + c.hScore - (c.isFarm ? 8 : 0),
+          });
+        }
+      }
+      nextBeam.sort((a, b) => b.hTotal - a.hTotal);
+      beam = nextBeam.slice(0, 100);
+    }
+
+    const pseudoBuild = {
+      name: 'Set Optimizer Solution',
+      role: objective === 'SKILL_DAMAGE' ? 'SKILL_DPS' : objective === 'BALANCED_EHP' ? 'TECH_TANK' : 'RED_DPS',
+      specialization: spec,
+      primary_weapons: [pWeap],
+    };
+
+    const scored = [];
+    const seenSigs = new Set();
+    for (const st of beam) {
+      combosEvaluated += 1;
+      const hasNb = Object.values(st.slots).some(sv => String(sv.item_name || '').toLowerCase().includes('ninjabike'));
+      let satisfiesBrands = true;
+      for (const [rb, rCnt] of Object.entries(reqBrandsMap)) {
+        const cur = (st.brands[rb] || 0) + (hasNb && (st.brands[rb] || 0) > 0 && !rb.toLowerCase().includes('ninjabike') ? 1 : 0);
+        if (cur < rCnt) { satisfiesBrands = false; break; }
+      }
+      if (!satisfiesBrands) continue;
+
+      const sig = allSlots.map(s => `${s}:${st.slots[s].item_id || st.slots[s].item_name}`).join('|');
+      if (seenSigs.has(sig)) continue;
+      seenSigs.add(sig);
+
+      const gMods = autoSelectModsForLoadoutJS(pseudoBuild, st.slots, db, wExp, wTal, 'AUTO', pseudoBuild.role);
+      const { bal, bCores } = evaluateSlotMapBallisticsJS(st.slots, pseudoBuild, db, wExp, wTal, gMods);
+      if (targetCores) {
+        const diff = Math.abs((bCores.RED || 0) - Number(targetCores.RED || 0)) + Math.abs((bCores.BLUE || 0) - Number(targetCores.BLUE || 0)) + Math.abs((bCores.YELLOW || 0) - Number(targetCores.YELLOW || 0));
+        if (diff > 2) continue;
+      }
+
+      let objScore = Number(bal.sustained_dps || 0);
+      if (objective === 'BURST_DPS') objScore = Number(bal.burst_dps || 0);
+      else if (objective === 'BALANCED_EHP') objScore = Number(bal.sustained_dps || 0) * 0.55 + Number(bal.total_armor || 0) * 2.2;
+      else if (objective === 'SKILL_DAMAGE') objScore = Number(bal.skill_combined_dps || 0) * 4.0 + Number(bal.sustained_dps || 0) * 0.4 + Number(bal.effective_yellow_tiers || 0) * 250000;
+
+      const suggestedWishlists = [];
+      for (const slot of allSlots) {
+        const sv = st.slots[slot];
+        if (!sv.item_id) {
+          suggestedWishlists.push({
+            rule_type: 'CUSTOM_SLOT_RULE',
+            label: `Farm ${sv.item_name} (${slot})`,
+            brand_or_set: sv.brand,
+            slot,
+            desired_core: sv.core_type === 'TRIPLE_CORE' ? 'ANY' : sv.core_type,
+            desired_minors: (sv.minor_attributes || []).map(m => m.type),
+            desired_talent: sv.talent || '',
+            min_power_pct: 85.0,
+            enabled: true,
+          });
+        }
+      }
+
+      scored.push({
+        objective_score: Math.round(objScore),
+        owned_slots_count: 6 - st.missing,
+        missing_slots_count: st.missing,
+        cores: bCores,
+        gear_mods: gMods,
+        slot_breakdown: st.slots,
+        wrench_plan: st.wrenches,
+        ballistics: bal,
+        suggested_wishlist_rules: suggestedWishlists,
+      });
+    }
+
+    scored.sort((a, b) => a.missing_slots_count - b.missing_slots_count || b.objective_score - a.objective_score);
+    const results = scored.slice(0, topN).map((r, idx) => ({ rank: idx + 1, ...r }));
+    const elapsedMs = Math.round(((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0) * 10) / 10;
+
+    return {
+      recipe,
+      elapsed_ms: elapsedMs,
+      combinations_evaluated: combosEvaluated,
+      results,
+    };
+  }
+
   function buildLocalPlatformState() {
     detectRuntimeProfile();
     const store = loadLocalStore();
@@ -2305,6 +3567,8 @@
       deconstruct_candidates: solverOut.deconstruct_candidates,
       saved_loadouts: store.saved_loadouts || [],
       admin_showcase_loadouts: seed.saved_loadouts || [],
+      wishlists: store.wishlists || [],
+      overlay_status: { enabled: false, visible: false, corner: 'TOP_RIGHT', opacity: 0.9, available: false, win32_clickthrough_applied: false, eac_note: 'Desktop PC mode only' },
       expertise: buildExpertisePayload(store),
       canonical: seed.canonical_db || {},
       meta_freshness: buildLocalMetaFreshness(seed, solverOut.evaluated_builds),
@@ -2322,6 +3586,8 @@
     return {
       ...serverData,
       profile: _activeProfile,
+      wishlists: Array.isArray(serverData.wishlists) ? serverData.wishlists : (seed.wishlists || []),
+      overlay_status: serverData.overlay_status || null,
       admin_showcase_loadouts: serverData.admin_showcase_loadouts || seed.saved_loadouts || [],
       meta_freshness: serverData.meta_freshness || buildLocalMetaFreshness(seed, serverData.evaluated_builds || []),
     };
@@ -2674,6 +3940,9 @@
       if (Array.isArray(payload.saved_loadouts)) {
         store.saved_loadouts = payload.saved_loadouts;
       }
+      if (Array.isArray(payload.wishlists)) {
+        store.wishlists = payload.wishlists;
+      }
       if (payload.expertise && Array.isArray(payload.expertise.categories)) {
         store.expertise_categories = payload.expertise.categories;
       }
@@ -2692,6 +3961,7 @@
         item_count: store.items.length,
         items: store.items,
         saved_loadouts: store.saved_loadouts,
+        wishlists: store.wishlists || [],
         expertise: {
           categories: store.expertise_categories,
           items: store.expertise_items,
@@ -2919,6 +4189,249 @@
       return analyzeActiveLoadoutJS(loadout, st.inventory || [], st.canonical || {}, goalMode);
     },
 
+    // =====================================================================
+    // v7.0 WISHLISTS, PERMUTATIONAL SOLVER, MXSWAT / SHARE CARD & OVERLAY
+    // =====================================================================
+
+    async getWishlists() {
+      if (Adapter.getMode() === 'FASTAPI_PC' && _activeProfile.userId === 'admin') {
+        try {
+          const res = await fetch('/api/wishlists');
+          if (res.ok) {
+            const d = await res.json();
+            return Array.isArray(d.wishlists) ? d.wishlists : (Array.isArray(d) ? d : []);
+          }
+        } catch (err) {
+          console.warn('getWishlists fallback to local:', err);
+        }
+      }
+      const store = loadLocalStore();
+      return store.wishlists || [];
+    },
+
+    async saveWishlistRule(rule) {
+      if (Adapter.getMode() === 'FASTAPI_PC' && _activeProfile.userId === 'admin') {
+        const res = await fetch('/api/wishlists', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(rule || {}),
+        });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.detail || 'Failed saving wishlist rule');
+        const st = enrichServerState(d.state || d);
+        return { rule: d.rule || rule, state: st };
+      }
+      const store = loadLocalStore();
+      store.wishlists = store.wishlists || [];
+      const rid = (rule && rule.rule_id) || `wl_${Math.random().toString(36).slice(2, 10)}`;
+      const rec = {
+        rule_id: rid,
+        rule_type: (rule && rule.rule_type) || 'CUSTOM_SLOT_RULE',
+        target_id: (rule && rule.target_id) || null,
+        label: (rule && rule.label) || `${(rule && rule.brand_or_set) || 'Any'} ${(rule && rule.slot) || 'Slot'} Bounty`,
+        brand_or_set: (rule && rule.brand_or_set) || '',
+        slot: (rule && rule.slot) || 'ANY',
+        desired_core: (rule && rule.desired_core) || 'ANY',
+        desired_minors: Array.isArray(rule && rule.desired_minors) ? rule.desired_minors : [],
+        desired_talent: (rule && rule.desired_talent) || '',
+        min_power_pct: Number((rule && rule.min_power_pct) != null ? rule.min_power_pct : 85.0),
+        enabled: rule && rule.enabled !== false,
+      };
+      const idx = store.wishlists.findIndex(x => x.rule_id === rid);
+      if (idx >= 0) store.wishlists[idx] = rec;
+      else store.wishlists.unshift(rec);
+      saveLocalStore(store);
+      return { rule: rec, state: buildLocalPlatformState() };
+    },
+
+    async deleteWishlistRule(ruleId) {
+      if (Adapter.getMode() === 'FASTAPI_PC' && _activeProfile.userId === 'admin') {
+        const res = await fetch(`/api/wishlists/${encodeURIComponent(ruleId)}`, { method: 'DELETE' });
+        const d = await res.json();
+        return enrichServerState(d.state || d);
+      }
+      const store = loadLocalStore();
+      store.wishlists = (store.wishlists || []).filter(w => w.rule_id !== ruleId);
+      saveLocalStore(store);
+      return buildLocalPlatformState();
+    },
+
+    async toggleWishlistPin(targetType, targetId, label) {
+      if (Adapter.getMode() === 'FASTAPI_PC' && _activeProfile.userId === 'admin') {
+        const res = await fetch('/api/wishlists/toggle-pin', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ target_type: targetType, target_id: targetId, label }),
+        });
+        const d = await res.json();
+        const st = enrichServerState(d.state || d);
+        return { pinned: Boolean(d.pinned), rule: d.rule || null, state: st };
+      }
+      const store = loadLocalStore();
+      store.wishlists = store.wishlists || [];
+      const existingIdx = store.wishlists.findIndex(
+        w => w.rule_type === targetType && String(w.target_id || '').toLowerCase() === String(targetId || '').toLowerCase()
+      );
+      let pinned = false;
+      let rule = null;
+      if (existingIdx >= 0) {
+        store.wishlists.splice(existingIdx, 1);
+        pinned = false;
+      } else {
+        rule = {
+          rule_id: `wl_pin_${String(targetId || Date.now()).replace(/[^a-z0-9_]/gi, '_').slice(0, 28)}`,
+          rule_type: targetType,
+          target_id: targetId,
+          label: label || targetId,
+          brand_or_set: '',
+          slot: 'ANY',
+          desired_core: 'ANY',
+          desired_minors: [],
+          desired_talent: '',
+          min_power_pct: 85.0,
+          enabled: true,
+        };
+        store.wishlists.unshift(rule);
+        pinned = true;
+      }
+      saveLocalStore(store);
+      return { pinned, rule, state: buildLocalPlatformState() };
+    },
+
+    async solvePermutations(recipe) {
+      if (Adapter.getMode() === 'FASTAPI_PC' && _activeProfile.userId === 'admin') {
+        try {
+          const res = await fetch('/api/solver/permutations', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ recipe: recipe || {} }),
+          });
+          if (res.ok) return await res.json();
+        } catch (err) {
+          console.warn('Server solvePermutations fallback to JS:', err);
+        }
+      }
+      const st = await Adapter.fetchState();
+      return solvePermutationsJS(recipe || {}, st.inventory || [], st.canonical || {});
+    },
+
+    async importMxswatBuild(payload, saveLoadout = false) {
+      if (Adapter.getMode() === 'FASTAPI_PC' && _activeProfile.userId === 'admin') {
+        try {
+          const res = await fetch('/api/import/mxswat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ payload: String(payload || ''), save_loadout: Boolean(saveLoadout) }),
+          });
+          if (res.ok) {
+            const d = await res.json();
+            const rawState = d.state || (Array.isArray(d.inventory) ? d : null);
+            return {
+              ...d,
+              state: rawState ? enrichServerState(rawState) : null,
+            };
+          }
+        } catch (err) {
+          console.warn('Server importMxswatBuild fallback to JS:', err);
+        }
+      }
+      const raw = String(payload || '').trim();
+      const db = getSeedData()?.canonical_db || {};
+      let loadout = null;
+      let sourceFormat = 'TEXT';
+      const warnings = [];
+
+      if (raw.includes('#/v7/')) {
+        loadout = decodeV7ShareHashJS(raw);
+        sourceFormat = 'SHD_V7_URL';
+      } else if (raw.startsWith('{')) {
+        const parsed = JSON.parse(raw);
+        const rawSlots = parsed.slots || parsed.slot_breakdown || {};
+        const normSlots = {};
+        for (const s of ['MASK', 'BACKPACK', 'CHEST', 'GLOVES', 'HOLSTER', 'KNEEPADS']) {
+          normSlots[s] = toWbSlotPayloadJS(normalizeWorkbenchSlotJS(s, rawSlots[s] || rawSlots[s.toLowerCase()], db));
+        }
+        loadout = {
+          loadout_id: parsed.loadout_id || `import_json_${Date.now()}`,
+          name: parsed.name || 'Imported JSON Loadout',
+          archetype: parsed.archetype || parsed.role || 'RED_DPS',
+          specialization: parsed.specialization || 'Gunner',
+          primary_weapon: (parsed.weapons && parsed.weapons.primary) || parsed.primary_weapon || "St. Elmo's Engine",
+          weapons: parsed.weapons || { primary: parsed.primary_weapon || "St. Elmo's Engine" },
+          weapon_talent: parsed.weapon_talent || '',
+          weapon_expertise: Number(parsed.weapon_expertise != null ? parsed.weapon_expertise : 27),
+          gear_mods: Array.isArray(parsed.gear_mods) && parsed.gear_mods.length === 3 ? parsed.gear_mods : ['MOD_CHD', 'MOD_CHD', 'MOD_CHD'],
+          notes: parsed.notes || 'Imported from JSON',
+          slots: normSlots,
+        };
+        sourceFormat = 'JSON';
+      } else {
+        // Basic text fallback parsing lines like "Mask: Coyote's Mask"
+        const slots = {};
+        const lines = raw.split(/\r?\n/);
+        for (const s of ['MASK', 'BACKPACK', 'CHEST', 'GLOVES', 'HOLSTER', 'KNEEPADS']) {
+          const hit = lines.find(ln => ln.toUpperCase().includes(s));
+          const snapped = snapShorthandToItemJS(hit || `Česká ${s}`, s);
+          slots[s] = toWbSlotPayloadJS(normalizeWorkbenchSlotJS(s, snapped, db));
+        }
+        loadout = {
+          loadout_id: `import_txt_${Date.now()}`,
+          name: 'Imported Text Build',
+          archetype: 'RED_DPS',
+          specialization: 'Gunner',
+          primary_weapon: "St. Elmo's Engine",
+          weapons: { primary: "St. Elmo's Engine" },
+          weapon_talent: '',
+          weapon_expertise: 27,
+          gear_mods: ['MOD_CHD', 'MOD_CHD', 'MOD_CHD'],
+          notes: raw.slice(0, 300),
+          slots,
+        };
+        if (raw.includes('mx-division-builds')) {
+          warnings.push('Full mxswat CSV URL decoding runs on PC FastAPI server; used offline text fallback.');
+        }
+      }
+
+      const recipe = _loadoutToConstraintRecipeJS(loadout, db);
+      let nextState = null;
+      if (saveLoadout && loadout) {
+        nextState = await Adapter.saveLoadout(loadout);
+      }
+      return { source_format: sourceFormat, loadout, recipe, warnings, state: nextState };
+    },
+
+    async exportShareCard(loadout) {
+      if (Adapter.getMode() === 'FASTAPI_PC' && _activeProfile.userId === 'admin') {
+        try {
+          const res = await fetch('/api/export/share-card', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ loadout: loadout || {} }),
+          });
+          if (res.ok) return await res.json();
+        } catch (err) {
+          console.warn('Server exportShareCard fallback to JS:', err);
+        }
+      }
+      return buildClientShareCardHtmlJS(loadout || {}, getSeedData()?.canonical_db || {});
+    },
+
+    async toggleOverlayHud(cfg = {}) {
+      if (Adapter.getMode() === 'FASTAPI_PC' && _activeProfile.userId === 'admin') {
+        const res = await fetch('/api/scanner/overlay', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(cfg || {}),
+        });
+        return await res.json();
+      }
+      return { enabled: false, visible: false, corner: (cfg && cfg.corner) || 'TOP_RIGHT', opacity: 0.9, available: false, eac_note: 'Desktop PC mode only' };
+    },
+
+    async toggleFastSweep(enabled) {
+      return Adapter.toggleScanner({ fast_sweep_mode: Boolean(enabled) });
+    },
+
     evaluateAllBuildsJS,
     snapShorthandToItemJS,
     resolveParentBrandJS,
@@ -2926,6 +4439,11 @@
     classifyItemArchetypeJS,
     computeLoadoutBallisticsJS,
     analyzeActiveLoadoutJS,
+    detectUnicornRecalBridgeJS,
+    evaluateLootFlagsJS,
+    solvePermutationsJS,
+    encodeV7ShareHashJS,
+    decodeV7ShareHashJS,
     iterCanonicalEntriesJS,
     normalizeWeaponEntryJS,
     inferItemCategoryJS,

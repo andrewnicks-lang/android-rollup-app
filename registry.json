@@ -3,7 +3,7 @@
     "name": "RollupOS \u2014 Mobile App Hub",
     "short_name": "RollupHub",
     "version": "1.0.11",
-    "updated_at": "2026-11-25T20:00:47.242066",
+    "updated_at": "2026-12-15T22:20:49.421573",
     "auth": {
       "provider": "google",
       "google_client_id": "",
@@ -41,7 +41,7 @@
               "show_admin_showcase": "true"
             },
             "gravity-agent-monitor": {
-              "primary_workstation_url": "http://10.0.0.91:8765",
+              "primary_workstation_url": "https://tobacco-laid-activation-hazards.trycloudflare.com",
               "tailscale_workstation_url": "http://10.0.0.91:8765",
               "sidecar_token": "csc-gravity-admin-2026-x9f4k2"
             },
@@ -115,7 +115,7 @@
     "apk_version": "1.3.0",
     "build_hash": "6ec1e83732",
     "stamped_version": "1.0.11",
-    "ota_etag": "8d1ff428e0"
+    "ota_etag": "b7309df7ed"
   },
   "apps": [
     {
@@ -126,7 +126,7 @@
       "icon": "\ud83d\udef0\ufe0f",
       "accent": "#38bdf8",
       "category": "Admin & Dev Tools",
-      "version": "1.4.2",
+      "version": "1.4.1",
       "entry": "apps/gravity-agent-monitor/index.html",
       "visibility": "admin_only",
       "offline_assets": [
@@ -138,8 +138,8 @@
           "key": "primary_workstation_url",
           "label": "Primary Workstation Sidecar URL (HTTPS Tunnel or LAN)",
           "type": "text",
-          "default": "http://10.0.0.91:8765",
-          "defaultForAdmin": "http://10.0.0.91:8765"
+          "default": "https://tobacco-laid-activation-hazards.trycloudflare.com",
+          "defaultForAdmin": "https://tobacco-laid-activation-hazards.trycloudflare.com"
         },
         {
           "key": "tailscale_workstation_url",
@@ -156,13 +156,13 @@
           "defaultForAdmin": "csc-gravity-admin-2026-x9f4k2"
         }
       ],
-      "build_hash": "fb84b332fb",
-      "stamped_version": "1.4.2",
-      "updated_at": "2026-11-25T20:00:47.450153",
+      "build_hash": "167bb42bb7",
+      "stamped_version": "1.4.1",
+      "updated_at": "2026-12-15T22:20:49.578587",
       "manual_pdf": "manuals/gravity-agent-monitor_User_Manual.pdf",
       "manual_html": "manuals/gravity-agent-monitor_User_Manual.html",
-      "manual_source_hash": "fb84b332fb",
-      "manual_updated_at": "2026-11-25T20:00:53.070330"
+      "manual_source_hash": "167bb42bb7",
+      "manual_updated_at": "2026-12-15T22:20:55.013980"
     },
     {
       "id": "fantasy-manager",
@@ -172,7 +172,7 @@
       "icon": "\ud83c\udfc8",
       "accent": "#38bdf8",
       "category": "Sports & Analytics",
-      "version": "3.0.3",
+      "version": "3.0.4",
       "entry": "apps/fantasy-manager/index.html",
       "visibility": "restricted",
       "offline_assets": [
@@ -202,13 +202,13 @@
           "defaultForAdmin": 60
         }
       ],
-      "build_hash": "bb09e9d85a",
-      "stamped_version": "3.0.3",
-      "updated_at": "2026-10-25T20:12:16.945548",
+      "build_hash": "6cd342f007",
+      "stamped_version": "3.0.4",
+      "updated_at": "2026-12-15T22:20:49.578587",
       "manual_pdf": "manuals/fantasy-manager_User_Manual.pdf",
       "manual_html": "manuals/fantasy-manager_User_Manual.html",
-      "manual_source_hash": "bb09e9d85a",
-      "manual_updated_at": "2026-10-25T20:12:18.525596"
+      "manual_source_hash": "6cd342f007",
+      "manual_updated_at": "2026-12-15T22:20:58.871377"
     },
     {
       "id": "csc-site-discovery",
@@ -316,7 +316,7 @@
       "icon": "\ud83e\udd85",
       "accent": "#ff6b00",
       "category": "Gaming & Tactical Tools",
-      "version": "6.0.0",
+      "version": "7.0.0",
       "entry": "apps/shd-div2-intel/index.html",
       "visibility": "restricted",
       "offline_assets": [
@@ -342,13 +342,13 @@
           "defaultForAdmin": "true"
         }
       ],
-      "build_hash": "aa6dd5c5b0",
-      "stamped_version": "6.0.0",
-      "updated_at": "2026-11-13T00:10:05.191303",
+      "build_hash": "816093d712",
+      "stamped_version": "7.0.0",
+      "updated_at": "2026-12-15T22:20:49.578587",
       "manual_pdf": "manuals/shd-div2-intel_User_Manual.pdf",
       "manual_html": "manuals/shd-div2-intel_User_Manual.html",
-      "manual_source_hash": "aa6dd5c5b0",
-      "manual_updated_at": "2026-11-13T00:10:24.854197"
+      "manual_source_hash": "816093d712",
+      "manual_updated_at": "2026-12-15T22:21:02.245820"
     },
     {
       "id": "sapphire-companion",

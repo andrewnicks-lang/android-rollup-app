@@ -6,11 +6,11 @@
   "icon": "\ud83d\udef0\ufe0f",
   "accent": "#38bdf8",
   "category": "Admin & Dev Tools",
-  "version": "1.4.2",
-  "build_hash": "fb84b332fb",
+  "version": "1.4.1",
+  "build_hash": "167bb42bb7",
   "visibility": "admin_only",
-  "updated_at": "2026-11-25T20:00:47.450153",
-  "generated_at": "2026-11-25 20:00",
+  "updated_at": "2026-12-15T22:20:49.578587",
+  "generated_at": "2026-12-15 22:20",
   "tagline": "Real-Time Multi-Workstation Antigravity Telemetry, Trajectory Reader & Live 2-Way AgentAPI Dispatch",
   "quickstart": [
     {
@@ -71,8 +71,8 @@
       "key": "primary_workstation_url",
       "label": "Primary Workstation Sidecar URL (HTTPS Tunnel or LAN)",
       "type": "text",
-      "default": "http://10.0.0.91:8765",
-      "defaultForAdmin": "http://10.0.0.91:8765"
+      "default": "https://tobacco-laid-activation-hazards.trycloudflare.com",
+      "defaultForAdmin": "https://tobacco-laid-activation-hazards.trycloudflare.com"
     },
     {
       "key": "tailscale_workstation_url",
@@ -214,6 +214,11 @@
     ],
     "recent_commits": [
       {
+        "sha": "38823a204",
+        "date": "2026-11-25",
+        "subject": "Auto-sync (NICKSANDREW/TaskComplete - 2026-11-25 20:02)"
+      },
+      {
         "sha": "4ea42f93b",
         "date": "2026-11-13",
         "subject": "Auto-sync (NICKSANDREW/TaskComplete - 2026-11-13 16:42)"
@@ -232,11 +237,6 @@
         "sha": "b1ab30d71",
         "date": "2026-11-08",
         "subject": "Auto-sync (DESKTOP-UHI3BO3/TaskComplete - 2026-11-08 16:44)"
-      },
-      {
-        "sha": "1f760eebb",
-        "date": "2026-11-06",
-        "subject": "Auto-sync (NICKSANDREW/TaskComplete - 2026-11-06 11:24)"
       }
     ]
   }

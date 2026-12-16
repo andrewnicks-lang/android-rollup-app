@@ -18,8 +18,8 @@
       "key": "primary_workstation_url",
       "label": "Primary Workstation Sidecar URL (HTTPS Tunnel or LAN)",
       "type": "text",
-      "default": "http://10.0.0.91:8765",
-      "defaultForAdmin": "http://10.0.0.91:8765"
+      "default": "https://tobacco-laid-activation-hazards.trycloudflare.com",
+      "defaultForAdmin": "https://tobacco-laid-activation-hazards.trycloudflare.com"
     },
     {
       "key": "tailscale_workstation_url",

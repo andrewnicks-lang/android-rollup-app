@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rollup-hub-8d1ff428';
+const CACHE_NAME = 'rollup-hub-b7309df7';
 const CORE_ASSETS = [
   './',
   './index.html',

@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SHD TACTICAL COMMAND // BUILD &amp; ARMORY SOLVER v6.6</title>
-  <link rel="stylesheet" href="styles.css?v=6.6" />
+  <title>SHD TACTICAL COMMAND // v7.0</title>
+  <link rel="stylesheet" href="styles.css?v=7.0" />
 </head>
 <body>
   <!-- TOP TACTICAL HEADER -->
@@ -12,8 +12,8 @@
     <div class="brand-block">
       <div class="shd-ring" title="SHD ISAC Node Active"></div>
       <div>
-        <div class="shd-title">SHD TACTICAL COMMAND <span class="version-pill">v6.0 LIVE SCANNER</span></div>
-        <div class="shd-subtitle">EAC-Safe Live Screen Watcher • ★ Favorite Gate &amp; Ephemeral Triage • 6-Slot Solver &amp; Expertise 413/500</div>
+        <div class="shd-title">SHD TACTICAL COMMAND <span class="version-pill">v7.0</span></div>
+        <div class="shd-subtitle">EAC-Safe Live Watcher • 5-Tier Loot Triage &amp; ISAC Overlay (F10) • Permutational Set Solver &amp; Expertise 413/500</div>
       </div>
     </div>
 
@@ -68,6 +68,18 @@
       <button type="button" class="btn btn-outline btn-xs" id="btn-scanner-save-mode" aria-pressed="false" onclick="toggleScannerSaveMode()" title="Toggle between ★ Starred Only (zero junk clutter) vs Record All Hovered items while scrolling (Global Hotkey: F7)">
         ★ Starred Only (F7)
       </button>
+      <button type="button" class="btn btn-primary btn-xs" id="btn-scanner-fast-sweep" aria-pressed="true" onclick="toggleFastSweepMode()" title="Non-Blocking Fast Stash Sweep: auto-triage weak unscrolled Chest/BP tops without SCROLL_NEEDED stalls">
+        ⚡ Fast Sweep: ON
+      </button>
+      <button type="button" class="btn btn-outline btn-xs" id="btn-scanner-overlay" aria-pressed="false" onclick="toggleOverlayHud()" title="Toggle 100% EAC-Safe Click-Through ISAC Corner Pill Overlay (Borderless Windowed • Global Hotkey: F10)">
+        👁️ ISAC Overlay (F10)
+      </button>
+      <select id="overlay-corner-select" class="shd-select compact overlay-corner-select" aria-label="ISAC Overlay Corner Position" onchange="changeOverlayCorner(this.value)" title="Anchor corner for the click-through ISAC Overlay pill">
+        <option value="TOP_RIGHT">↗ Top-Right</option>
+        <option value="TOP_LEFT">↖ Top-Left</option>
+        <option value="BOTTOM_RIGHT">↘ Bottom-Right</option>
+        <option value="BOTTOM_LEFT">↙ Bottom-Left</option>
+      </select>
       <button type="button" class="btn btn-accent btn-xs" id="btn-scanner-snap" onclick="snapLiveScreenCard()" title="Force-Save Currently Hovered Item Card to Armory (Global Hotkey: F9)">
         📸 Force Save (F9)
       </button>
@@ -124,6 +136,18 @@
           <div class="inspector-empty-hint">Starred (`★`) items captured this session appear here with verified rolls.</div>
         </div>
       </aside>
+    </div>
+
+    <div class="wishlist-strip" id="wishlist-strip">
+      <div class="wishlist-strip-left">
+        <span class="wishlist-strip-label">📌 Pinned Wishlists:</span>
+        <div class="wishlist-pills-list" id="wishlist-pills-list">
+          <span class="inspector-empty-hint">Loading pinned builds &amp; bounties...</span>
+        </div>
+      </div>
+      <button type="button" class="btn btn-gold btn-xs" id="btn-add-wishlist-bounty" onclick="openWishlistRuleDialog()" title="Pin a custom D4LF-style gear roll bounty rule to trigger Tier 1 live loot chimes">
+        + Custom Bounty
+      </button>
     </div>
 
     <div class="equipped-capture-strip hidden" id="equipped-capture-strip"></div>
@@ -270,8 +294,28 @@
         <div class="loadouts-list" id="showcase-loadouts-list"></div>
       </aside>
 
-      <!-- CENTER: Interactive 6-Slot Gear Configurator -->
+      <!-- CENTER: Dual-Mode 6-Slot Editor + D2ArmorPicker Set Optimizer -->
       <section class="panel workbench-center">
+        <div class="wb-mode-bar" role="tablist" aria-label="Workbench Mode">
+          <div class="wb-mode-segmented">
+            <button type="button" class="wb-mode-btn active" id="btn-wb-mode-editor" role="tab" aria-selected="true" onclick="switchWorkbenchMode('editor')">
+              🛠️ 6-Slot Editor
+            </button>
+            <button type="button" class="wb-mode-btn" id="btn-wb-mode-optimizer" role="tab" aria-selected="false" onclick="switchWorkbenchMode('optimizer')">
+              🧮 Set Optimizer (Permutational)
+            </button>
+          </div>
+          <div class="wb-mode-tools">
+            <button type="button" class="btn btn-outline btn-xs" onclick="openImportBuildDialog()" title="Import mxswat URL, #/v7/ Share Link, JSON, or build text">
+              🔗 Import mxswat / JSON
+            </button>
+            <button type="button" class="btn btn-gold btn-xs" onclick="openShareCardDialog()" title="Render Visual SHD Build Share Card + #/v7/ Link + Download HTML / Print PNG">
+              🖼️ Visual Share Card
+            </button>
+          </div>
+        </div>
+
+        <div id="wb-editor-pane" class="wb-editor-pane">
         <div class="workbench-top-bar">
           <div class="wb-title-group">
             <input type="text" id="wb-loadout-name" class="wb-name-input" value="Lengmo Pesti Turm (SHD 2793 Main)" placeholder="Loadout Name..." />
@@ -347,7 +391,7 @@
             <button class="btn btn-accent btn-sm" onclick="stageCurrentWorkbenchToMetaStudio()" title="Stage this 6-slot Workbench build into Meta Studio for Two-Gate 7-Bucket DPS benchmarking &amp; promotion">
               🚀 Stage to Meta Studio
             </button>
-            <button class="btn btn-outline btn-sm" onclick="exportWorkbenchShareCard()">📋 Copy Build JSON</button>
+            <button class="btn btn-outline btn-sm" onclick="openShareCardDialog()" title="Render Visual SHD Share Card, Copy #/v7/ Link or Build JSON">🖼️ Visual Share Card</button>
           </div>
         </div>
 
@@ -396,6 +440,146 @@
           <textarea id="wb-loadout-notes" rows="2" placeholder="Describe combat rotation, stack management, and target priority..."></textarea>
         </div>
         <div id="wb-dossier-container"></div>
+        </div>
+
+        <!-- MODE B: D2ARMORPICKER-STYLE SLOT-AGNOSTIC PERMUTATIONAL SET OPTIMIZER -->
+        <div id="wb-optimizer-panel" class="wb-optimizer-panel hidden">
+          <div class="opt-header-banner">
+            <div>
+              <h3>🧮 Slot-Agnostic Permutational Set Optimizer (D2ArmorPicker Engine)</h3>
+              <p class="muted-sub">Finds optimal 6-slot Armor combinations across swapped slots in your Stash with legal 1-Wrench recalibrations, 1-Exotic cap, NinjaBike +1 wildcard, and 60% CHC mod balancing.</p>
+            </div>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <button type="button" class="btn btn-outline btn-xs" onclick="resetSetOptimizerForm()">↺ Reset</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-run-set-optimizer" onclick="runSetOptimizer()">⚡ Solve Stash Permutations</button>
+            </div>
+          </div>
+
+          <div class="opt-constraints-grid">
+            <!-- Brand / Gear Set Piece Requirements (up to 3 rows) -->
+            <div class="opt-box">
+              <div class="opt-box-title">🧩 Brand / Gear Set Piece Counts (Up to 3)</div>
+              <div class="opt-brand-rows">
+                <div class="opt-brand-row">
+                  <select id="opt-brand-1" class="shd-select compact opt-brand-select" aria-label="Required Brand or Set 1"></select>
+                  <select id="opt-count-1" class="shd-select compact opt-count-select" aria-label="Piece Count 1">
+                    <option value="0">Off</option>
+                    <option value="1">1 pc</option>
+                    <option value="2">2 pc</option>
+                    <option value="3">3 pc</option>
+                    <option value="4" selected>4 pc</option>
+                  </select>
+                </div>
+                <div class="opt-brand-row">
+                  <select id="opt-brand-2" class="shd-select compact opt-brand-select" aria-label="Required Brand or Set 2"></select>
+                  <select id="opt-count-2" class="shd-select compact opt-count-select" aria-label="Piece Count 2">
+                    <option value="0">Off</option>
+                    <option value="1" selected>1 pc</option>
+                    <option value="2">2 pc</option>
+                    <option value="3">3 pc</option>
+                    <option value="4">4 pc</option>
+                  </select>
+                </div>
+                <div class="opt-brand-row">
+                  <select id="opt-brand-3" class="shd-select compact opt-brand-select" aria-label="Required Brand or Set 3"></select>
+                  <select id="opt-count-3" class="shd-select compact opt-count-select" aria-label="Piece Count 3">
+                    <option value="0" selected>Off</option>
+                    <option value="1">1 pc</option>
+                    <option value="2">2 pc</option>
+                    <option value="3">3 pc</option>
+                    <option value="4">4 pc</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Core Split, Talents & Solver Parameters -->
+            <div class="opt-box">
+              <div class="opt-box-title">⚙️ Core Split, Talents &amp; Objective</div>
+              <div class="opt-controls-subgrid">
+                <div class="opt-field">
+                  <label class="opt-inline-chk">
+                    <input type="checkbox" id="opt-cores-any" checked onchange="toggleOptimizerCoresAny(this.checked)" />
+                    <span>Any Core Split</span>
+                  </label>
+                  <div class="opt-cores-inputs" id="opt-cores-inputs">
+                    <label title="Red Weapon Damage Cores">🔴 <input type="number" id="opt-core-red" class="shd-input compact" min="0" max="6" value="6" disabled /></label>
+                    <label title="Blue Armor Cores">🔵 <input type="number" id="opt-core-blue" class="shd-input compact" min="0" max="6" value="0" disabled /></label>
+                    <label title="Yellow Skill Tiers">🟡 <input type="number" id="opt-core-yellow" class="shd-input compact" min="0" max="6" value="0" disabled /></label>
+                  </div>
+                </div>
+
+                <div class="opt-field-row2">
+                  <div class="opt-field">
+                    <label for="opt-chest-talent">Chest Talent:</label>
+                    <select id="opt-chest-talent" class="shd-select compact"></select>
+                  </div>
+                  <div class="opt-field">
+                    <label for="opt-bp-talent">Backpack Talent:</label>
+                    <select id="opt-bp-talent" class="shd-select compact"></select>
+                  </div>
+                </div>
+
+                <div class="opt-field-row2">
+                  <div class="opt-field">
+                    <label for="opt-max-missing">Allow Missing Pieces:</label>
+                    <select id="opt-max-missing" class="shd-select compact">
+                      <option value="0">0 (Owned Only)</option>
+                      <option value="1" selected>1 (1 Piece Away)</option>
+                      <option value="2">2 (Farm Blueprint)</option>
+                    </select>
+                  </div>
+                  <div class="opt-field">
+                    <label for="opt-objective">Rank Objective:</label>
+                    <select id="opt-objective" class="shd-select compact">
+                      <option value="SUSTAINED_DPS" selected>🔥 Sustained DPS</option>
+                      <option value="BURST_DPS">⚡ Burst DPS</option>
+                      <option value="BALANCED_EHP">🛡️ Balanced EHP / Bruiser</option>
+                      <option value="SKILL_DAMAGE">🟡 Skill Damage</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="opt-field-row2">
+                  <div class="opt-field">
+                    <label for="opt-weapon">Primary Weapon:</label>
+                    <select id="opt-weapon" class="shd-select compact">
+                      <option value="St. Elmo's Engine">St. Elmo's Engine</option>
+                      <option value="Pestilence">Pestilence</option>
+                      <option value="Lexington">Lexington</option>
+                      <option value="Ouroboros">Ouroboros</option>
+                      <option value="Backfire">Backfire</option>
+                      <option value="Scorpio">Scorpio</option>
+                      <option value="Capacitor">Capacitor</option>
+                      <option value="SR-1 (Determined)">SR-1 (Determined)</option>
+                      <option value="Kingbreaker">Kingbreaker</option>
+                      <option value="Carnage (Perfect Sadist LMG)">Carnage</option>
+                    </select>
+                  </div>
+                  <div class="opt-field" style="justify-content:flex-end;">
+                    <label class="opt-inline-chk" style="margin-top:14px;">
+                      <input type="checkbox" id="opt-allow-recal" checked />
+                      <span>🔧 Allow 1-Wrench Recal</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Exotic / Named Anchor Multi-Picker Chips -->
+          <div class="opt-box" style="margin-top:8px;">
+            <div class="opt-box-title">⚓ Exotic &amp; Named Item Anchors <span class="muted-sub" style="font-weight:500;">(Click chips to lock into permutation search • Max 1 Exotic Armor enforced)</span></div>
+            <div class="opt-anchor-chips" id="opt-anchor-chips"></div>
+          </div>
+
+          <!-- Results Panel -->
+          <div id="wb-optimizer-results" class="wb-optimizer-results">
+            <div class="empty-state" style="padding:18px;">
+              Configure Brand/Set counts, Exotic/Named anchors, or Core Split above and click <b>⚡ Solve Stash Permutations</b> to rank the Top-5 legal 6-slot combinations from your Armory.
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- RIGHT: Live 7-Bucket Ballistics, Set Bonuses & 5-Target TTK Matrix -->
@@ -443,6 +627,15 @@
 
       <!-- MULTI-DIMENSIONAL GEAR CATEGORIZATION BAR -->
       <div class="armory-categorization-bar">
+        <div class="cat-pill-group" id="armory-triage-pills">
+          <span class="cat-group-label">5-Tier Triage:</span>
+          <button type="button" class="filter-pill triage-pill active" onclick="filterArmoryTriage('ALL', this)">ALL</button>
+          <button type="button" class="filter-pill triage-pill tier-1" onclick="filterArmoryTriage('WISHLIST_UPGRADE', this)">📌 Wishlisted</button>
+          <button type="button" class="filter-pill triage-pill tier-2" onclick="filterArmoryTriage('UNICORN_KEEPER', this)">🦄 Unicorns</button>
+          <button type="button" class="filter-pill triage-pill tier-4" onclick="filterArmoryTriage('DONATE_EXPERTISE', this)">⭐ Donate Exp</button>
+          <button type="button" class="filter-pill triage-pill tier-5" onclick="filterArmoryTriage('SAFE_CRUSH', this)">🗑️ Safe Junk</button>
+        </div>
+
         <div class="cat-pill-group" id="armory-archetype-pills">
           <span class="cat-group-label">Role Archetype:</span>
           <button class="filter-pill active" onclick="filterArmoryArchetype('ALL', this)">All Roles</button>
@@ -980,10 +1173,138 @@ python .agents/skills/shd-div2-armory-ops/scripts/shd_cli.py refresh-meta --appr
     </form>
   </dialog>
 
+  <!-- ==================================================================== -->
+  <!-- NATIVE DIALOG: CUSTOM WISHLIST BOUNTY RULE (D4LF-STYLE)              -->
+  <!-- ==================================================================== -->
+  <dialog id="wishlist-rule-dialog" class="shd-native-dialog" aria-labelledby="wl-dialog-title" closedby="any">
+    <div class="modal-header" style="margin-bottom:4px;">
+      <div>
+        <h2 id="wl-dialog-title">📌 Pin Custom Loot Bounty Rule</h2>
+        <div class="muted-sub">Triggers Tier 1 emerald/gold live scanner alerts &amp; audio chime when hovered in-game.</div>
+      </div>
+      <button type="button" class="btn-close" onclick="closeWishlistRuleDialog()" aria-label="Close">✕</button>
+    </div>
+    <form id="wishlist-rule-form" onsubmit="submitWishlistRuleForm(event)" style="display:flex; flex-direction:column; gap:10px;">
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="wl-brand">Brand / Gear Set / Named / Exotic:</label>
+          <select id="wl-brand" class="shd-select" required></select>
+        </div>
+        <div class="form-group">
+          <label for="wl-slot">Gear Slot:</label>
+          <select id="wl-slot" class="shd-select">
+            <option value="ANY">ANY Armor Slot</option>
+            <option value="MASK">MASK</option>
+            <option value="BACKPACK">BACKPACK</option>
+            <option value="CHEST">CHEST</option>
+            <option value="GLOVES">GLOVES</option>
+            <option value="HOLSTER">HOLSTER</option>
+            <option value="KNEEPADS">KNEEPADS</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="wl-core">Target Core Attribute:</label>
+          <select id="wl-core" class="shd-select">
+            <option value="ANY">ANY (Allow Core Flip)</option>
+            <option value="WEAPON_DAMAGE">🔴 Weapon Damage</option>
+            <option value="ARMOR">🔵 Armor Core</option>
+            <option value="SKILL_TIER">🟡 Skill Tier</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="wl-min-power">Minimum Roll Quality (%):</label>
+          <input type="number" id="wl-min-power" class="shd-input" min="50" max="115" step="1" value="85" />
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Desired Minor Attributes (select up to 2):</label>
+        <div class="wl-minors-grid" id="wl-minors-grid">
+          <label><input type="checkbox" name="wl-minor" value="CRITICAL_HIT_CHANCE" checked /> Crit Chance</label>
+          <label><input type="checkbox" name="wl-minor" value="CRITICAL_HIT_DAMAGE" checked /> Crit Damage</label>
+          <label><input type="checkbox" name="wl-minor" value="HEADSHOT_DAMAGE" /> Headshot DMG</label>
+          <label><input type="checkbox" name="wl-minor" value="WEAPON_HANDLING" /> Handling</label>
+          <label><input type="checkbox" name="wl-minor" value="SKILL_DAMAGE" /> Skill DMG</label>
+          <label><input type="checkbox" name="wl-minor" value="SKILL_HASTE" /> Skill Haste</label>
+          <label><input type="checkbox" name="wl-minor" value="STATUS_EFFECTS" /> Status Effects</label>
+          <label><input type="checkbox" name="wl-minor" value="ARMOR_REGEN" /> Armor Regen</label>
+          <label><input type="checkbox" name="wl-minor" value="HAZARD_PROTECTION" /> Hazard Prot</label>
+        </div>
+      </div>
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="wl-talent">Desired Talent (Optional, Chest/BP):</label>
+          <input type="text" id="wl-talent" class="shd-input" placeholder="e.g. Obliterate, Glass Cannon, Vigilance..." />
+        </div>
+        <div class="form-group">
+          <label for="wl-label">Custom Bounty Label (Optional):</label>
+          <input type="text" id="wl-label" class="shd-input" placeholder="Auto-generated if left blank" />
+        </div>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeWishlistRuleDialog()">Cancel</button>
+        <button type="submit" class="btn btn-primary btn-sm">📌 Pin Bounty Rule</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ==================================================================== -->
+  <!-- NATIVE DIALOG: IMPORT MXSWAT URL / #/V7/ HASH / JSON / TEXT          -->
+  <!-- ==================================================================== -->
+  <dialog id="import-build-dialog" class="shd-native-dialog" aria-labelledby="import-dialog-title" closedby="any">
+    <div class="modal-header" style="margin-bottom:4px;">
+      <div>
+        <h2 id="import-dialog-title">🔗 Import mxswat URL, #/v7/ Share Link, or Build JSON</h2>
+        <div class="muted-sub">Paste any <code>mxswat.github.io/mx-division-builds/#/…</code> link, SHD <code>#/v7/…</code> link, JSON export, or 6-slot build notes.</div>
+      </div>
+      <button type="button" class="btn-close" onclick="closeImportBuildDialog()" aria-label="Close">✕</button>
+    </div>
+    <div class="form-group">
+      <label for="import-build-payload">Build Link, JSON, or Notes:</label>
+      <textarea id="import-build-payload" class="shd-input" rows="5" placeholder="https://mxswat.github.io/mx-division-builds/#/…  OR  #/v7/…  OR  { &quot;name&quot;: &quot;...&quot;, &quot;slots&quot;: { ... } }"></textarea>
+    </div>
+    <label style="display:flex; align-items:center; gap:7px; font-size:12px; cursor:pointer;">
+      <input type="checkbox" id="import-save-locker" />
+      <span>Save imported build directly to my Saved Loadouts Locker</span>
+    </label>
+    <div id="import-build-feedback" class="ingest-status" style="min-height:18px;"></div>
+    <div style="display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap;">
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeImportBuildDialog()">Cancel</button>
+      <button type="button" class="btn btn-gold btn-sm" onclick="submitImportBuild(true)">🧮 Import &amp; Solve in Optimizer</button>
+      <button type="button" class="btn btn-primary btn-sm" onclick="submitImportBuild(false)">🛠️ Load into Workbench</button>
+    </div>
+  </dialog>
+
+  <!-- ==================================================================== -->
+  <!-- NATIVE DIALOG: VISUAL SHD SHARE CARD & #/V7/ PORTABLE LINK           -->
+  <!-- ==================================================================== -->
+  <dialog id="share-card-dialog" class="shd-native-dialog wide-native-dialog" aria-labelledby="share-card-title" closedby="any">
+    <div class="modal-header" style="margin-bottom:4px;">
+      <div>
+        <h2 id="share-card-title">🖼️ SHD Tactical Visual Share Card &amp; Portable #/v7/ Link</h2>
+        <div class="muted-sub">Self-contained dark SHD build card with 7-Bucket Burst/Sustained DPS, Heroic TTK, CHC/CHD &amp; 6-Slot Breakdown.</div>
+      </div>
+      <button type="button" class="btn-close" onclick="closeShareCardDialog()" aria-label="Close">✕</button>
+    </div>
+    <div class="share-url-bar">
+      <input type="text" id="share-card-url-input" class="shd-input compact" readonly aria-label="Portable v7 Share URL" />
+      <button type="button" class="btn btn-primary btn-sm" onclick="copyShareCardUrl()">🔗 Copy #/v7/ Link</button>
+      <button type="button" class="btn btn-outline btn-sm" onclick="exportWorkbenchShareCard()">📋 Copy JSON</button>
+      <button type="button" class="btn btn-gold btn-sm" onclick="downloadShareCardHtml()">⬇️ Download HTML</button>
+      <button type="button" class="btn btn-accent btn-sm" onclick="printShareCardPreview()">🖨️ Print / Save PNG</button>
+    </div>
+    <div id="share-card-status" class="ingest-status" style="min-height:16px;"></div>
+    <iframe id="share-card-preview-frame" class="share-card-iframe" title="SHD Build Share Card Preview"></iframe>
+    <div style="display:flex; justify-content:flex-end;">
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeShareCardDialog()">Close</button>
+    </div>
+  </dialog>
+
   <!-- SCRIPTS: Seed Bundle -> Storage Adapter -> Main App Controller -->
   <script src="../../bridge/rollup-bridge.js"></script>
-  <script src="shd_solver_portable.js?v=6.6"></script>
-  <script src="shd_storage_adapter.js?v=6.6"></script>
-  <script src="app.js?v=6.6"></script>
+  <script src="shd_solver_portable.js?v=7.0"></script>
+  <script src="shd_storage_adapter.js?v=7.0"></script>
+  <script src="app.js?v=7.0"></script>
 </body>
 </html>

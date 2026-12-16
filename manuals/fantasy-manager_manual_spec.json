@@ -6,11 +6,11 @@
   "icon": "\ud83c\udfc8",
   "accent": "#38bdf8",
   "category": "Sports & Analytics",
-  "version": "3.0.3",
-  "build_hash": "bb09e9d85a",
+  "version": "3.0.4",
+  "build_hash": "6cd342f007",
   "visibility": "restricted",
-  "updated_at": "2026-10-25T20:12:16.945548",
-  "generated_at": "2026-10-25 20:12",
+  "updated_at": "2026-12-15T22:20:49.578587",
+  "generated_at": "2026-12-15 22:20",
   "tagline": "Multi-User 12-Team ESPN Fantasy Football Command Center (`Weekend Warriors #945552`) \u2022 Moneyball + War Room",
   "quickstart": [
     {
@@ -97,9 +97,7 @@
     "apps/fantasy-manager/index.html",
     "apps/fantasy-manager/data/league_945552.json"
   ],
-  "newly_added_buttons": [
-    "\ud83d\udcca Power"
-  ],
+  "newly_added_buttons": [],
   "ai_release_note": null,
   "inspected": {
     "app_id": "fantasy-manager",
@@ -217,29 +215,29 @@
     ],
     "recent_commits": [
       {
-        "sha": "e36de11",
-        "date": "2026-10-25",
-        "subject": "feat(fantasy-manager): v3.0.2 cross-positional 2-FLEX swaps, bench-first drop safety & push web feed"
+        "sha": "d899efb57",
+        "date": "2026-12-15",
+        "subject": "Auto-sync (DESKTOP-UHI3BO3/TaskComplete - 2026-12-15 08:02)"
       },
       {
-        "sha": "2c051b7",
-        "date": "2026-10-25",
-        "subject": "feat(fantasy-manager): live ESPN add/drop & lineup swap modals, custom drop picker, and Moneyball push settings (v3.0.1)"
+        "sha": "2bf9f79cf",
+        "date": "2026-12-14",
+        "subject": "Sync unstick: collapse queued DESKTOP-UHI3BO3 commits without deleted 119MB UE5 cache + ignore ClickClackUE5/Intermediate"
       },
       {
-        "sha": "09cd6aa",
-        "date": "2026-10-25",
-        "subject": "fix(fantasy-manager): harden v3.0 telemetry, live-projection & lineup parity across RollupOS"
+        "sha": "d469b14b9",
+        "date": "2026-12-10",
+        "subject": "Auto-sync (DESKTOP-UHI3BO3/TaskComplete - 2026-12-10 17:01)"
       },
       {
-        "sha": "1743e00",
-        "date": "2026-10-25",
-        "subject": "feat(fantasy-manager): upgrade Player Rating Algorithm to v3.0 Dual-Horizon"
+        "sha": "6708d6d32",
+        "date": "2026-12-08",
+        "subject": "Auto-sync (DESKTOP-UHI3BO3/IdleHandover - 2026-12-08 19:38)"
       },
       {
-        "sha": "82eae17",
-        "date": "2026-10-24",
-        "subject": "feat(fantasy-manager): relocate blend slider to top-right pill & add league info/activity feed (v2.8.3)"
+        "sha": "c83822025",
+        "date": "2026-10-25",
+        "subject": "Auto-sync (DESKTOP-UHI3BO3/Heartbeat15m - 2026-10-25 20:15)"
       }
     ]
   }

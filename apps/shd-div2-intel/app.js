@@ -1,10 +1,10 @@
 /**
- * SHD TACTICAL COMMAND v6.0 — Unified Frontend & Live Scanner Companion Controller
+ * SHD TACTICAL COMMAND v7.0 — Unified Frontend, 5-Tier Loot Triage & Permutational Set Solver
  * Implements:
- *   Live HUD: WebSocket `/ws/live-scan` Stream, ★ Favorite Gate, Zero-DB Ephemeral Triage & Stash Re-Sync Pruner
- *   Tab 1: Build Matrix, Interactive Tactical Knowledge Dossier, Drop-Pool Source Radar & Deconstruct Advisor
- *   Tab 2: Interactive 6-Slot Loadout Workbench, Delegated TU22 7-Bucket Ballistics & 5-Target TTK Matrix
- *   Tab 3: Multi-Category Armory (`ARMOR`, `WEAPON`, `GEAR_MOD`, `SKILL_MOD`) + `In Loadouts` Protection
+ *   Live HUD: WebSocket `/ws/live-scan`, ★ Favorite Gate, Fast Sweep, ISAC Overlay (F10), 5-Tier Loot Flags & Pinned Wishlists
+ *   Tab 1: Build Matrix, Wishlist Pinning, Optimize-in-Set-Builder Bridge, Tactical Dossier & Farm Radar
+ *   Tab 2: Dual-Mode 6-Slot Workbench + D2ArmorPicker Permutational Set Optimizer + mxswat Importer & Visual Share Card
+ *   Tab 3: Multi-Category Armory (`ARMOR`, `WEAPON`, `GEAR_MOD`, `SKILL_MOD`) + 5-Tier Triage Quick-Filters
  *   Tab 4: Expertise 413/500 Mastery Tracker & Printer Filament Calculator
  */
 
@@ -15,11 +15,20 @@ let APP_STATE = {
   deconstruct_candidates: [],
   saved_loadouts: [],
   admin_showcase_loadouts: [],
+  wishlists: [],
+  overlay_status: {
+    enabled: false,
+    visible: false,
+    corner: "TOP_RIGHT",
+    opacity: 0.9,
+    available: false,
+  },
   scanner_status: {
     enabled: true,
     state: "WAITING_FOR_GAME",
     audio_enabled: true,
     allow_any_screen: false,
+    fast_sweep_mode: true,
     session_saved_count: 0,
     session_preview_count: 0,
     resync: { active: false, seen_count: 0, stale_candidates: [] },
@@ -42,6 +51,8 @@ let ACTIVE_BUILD_ID = "lengmo_pesti_turmoil";
 let ACTIVE_DOSSIER_TAB = "why_it_works";
 let ACTIVE_ARMORY_SLOT = "ALL";
 let ACTIVE_ARMORY_ARCHETYPE = "ALL";
+let ACTIVE_ARMORY_TRIAGE = "ALL";
+let ACTIVE_WORKBENCH_MODE = "editor";
 let ACTIVE_WORKBENCH_LOADOUT = null;
 let WORKBENCH_BASELINE_SNAPSHOT = null;
 let ACTIVE_DOCTOR_GOAL = "AUTO";
@@ -51,6 +62,27 @@ let ACTIVE_SLOT_PICKER_TARGET = "MASK";
 let ACTIVE_META_STUDIO_TAB = "proposals";
 let _LAST_LEADERBOARD_SIG = "";
 let _MS_LEADERBOARD_SORT_WIRED = false;
+let OPTIMIZER_SELECTED_ANCHORS = new Set();
+let OPTIMIZER_EXCLUDED_ITEM_IDS = [];
+let LAST_OPTIMIZER_RESPONSE = null;
+let LAST_SHARE_CARD_DATA = null;
+let _OPT_CONTROLS_POPULATED_SIG = "";
+
+const OPTIMIZER_ANCHOR_CHIPS = [
+  { name: "Coyote's Mask", exotic: true },
+  { name: "Memento", exotic: true },
+  { name: "NinjaBike Messenger Backpack", exotic: true },
+  { name: "Catharsis", exotic: true },
+  { name: "Turmoil", exotic: false },
+  { name: "Contractor's Gloves", exotic: false },
+  { name: "Fox's Prayer", exotic: false },
+  { name: "Backbone", exotic: false },
+  { name: "The Sacrifice", exotic: false },
+  { name: "The Gift", exotic: false },
+  { name: "Picaro's Holster", exotic: false },
+  { name: "Eagle's Grasp", exotic: false },
+  { name: "Hollow Man", exotic: false },
+];
 
 let LIVE_SCAN_WS = null;
 let LIVE_SCAN_RECONNECT_TIMER = null;
@@ -126,6 +158,7 @@ const DROP_POOL_LABELS = {
   DZ_NAMED_CACHE_ONLY: "⚠️ DZ / Named Item Cache / Conflict Exclusive (Not in Countdown Pool)",
   CRAFTED_HUNTER_EXCLUSIVE: "🔨 Hunter Blueprint Crafted Exclusive (Defeat Hunters -> White House Bench)",
   RAID_INCURSION_EXCLUSIVE: "🏆 Raid / Incursion Exclusive Drop",
+  SEASON_EVENT_CACHE_ONLY: "⚠️ Seasonal Event / Stretch Goal Cache Exclusive (Not in Countdown Pool)",
 };
 
 function iterCanonicalEntries(collection) {
@@ -391,8 +424,13 @@ window.addEventListener("DOMContentLoaded", async () => {
   attachDialogBackdropFallback(document.getElementById("resync-dialog"));
   attachDialogBackdropFallback(document.getElementById("meta-studio-dialog"));
   attachDialogBackdropFallback(document.getElementById("shd-level-dialog"));
+  attachDialogBackdropFallback(document.getElementById("wishlist-rule-dialog"));
+  attachDialogBackdropFallback(document.getElementById("import-build-dialog"));
+  attachDialogBackdropFallback(document.getElementById("share-card-dialog"));
   bindGlobalKeyboardShortcuts();
+  window.addEventListener("hashchange", handleHashShareRoute);
   await refreshPlatformState();
+  await handleHashShareRoute();
   connectLiveScanWebSocket();
 });
 
@@ -460,6 +498,9 @@ function applyState(state) {
   } else if (mode !== "FASTAPI_PC" || prof.userId !== "admin") {
     renderScannerHud({ enabled: false, state: "OFFLINE_PORTABLE", resync: { active: false, seen_count: 0 } });
   }
+  renderOverlayHudControls(state.overlay_status || (state.scanner_status && state.scanner_status.overlay_status) || APP_STATE.overlay_status);
+  renderWishlistStrip();
+  populateOptimizerControls();
 
   renderBuildMatrixView();
   renderWorkbenchView();
@@ -500,6 +541,10 @@ function connectLiveScanWebSocket() {
       try {
         const msg = JSON.parse(ev.data);
         if (msg.status) renderScannerHud(msg.status);
+        if (msg.overlay_status) {
+          APP_STATE.overlay_status = msg.overlay_status;
+          renderOverlayHudControls(msg.overlay_status);
+        }
 
         if (msg.type === "SCROLL_NEEDED") {
           renderScrollNeededInspector(msg.item || {});
@@ -507,7 +552,8 @@ function connectLiveScanWebSocket() {
           renderEphemeralPreview(msg.item || {}, msg.verdict);
         } else if (msg.type === "ITEM_SAVED") {
           await refreshPlatformState();
-          renderSavedScannerBanner(msg.item || {}, msg.reason || "FAVORITE_STAR");
+          const savedVerdict = msg.verdict || (msg.item && msg.item.ephemeral_eval) || null;
+          renderSavedScannerBanner(msg.item || {}, msg.reason || "FAVORITE_STAR", savedVerdict);
         } else if (msg.type === "EQUIPPED_SLOT_CAPTURED") {
           await refreshPlatformState();
           const eqCap = (msg.status && msg.status.equipped_capture) || (APP_STATE.scanner_status && APP_STATE.scanner_status.equipped_capture) || {};
@@ -580,6 +626,19 @@ function renderScannerHud(status) {
     saveModeBtn.setAttribute("aria-pressed", String(saveAll));
   }
 
+  const fastSweepBtn = document.getElementById("btn-scanner-fast-sweep");
+  if (fastSweepBtn) {
+    const fastOn = status.fast_sweep_mode !== false;
+    fastSweepBtn.className = fastOn ? "btn btn-primary btn-xs" : "btn btn-outline btn-xs";
+    fastSweepBtn.textContent = fastOn ? "⚡ Fast Sweep: ON" : "⚡ Fast Sweep: OFF";
+    fastSweepBtn.setAttribute("aria-pressed", String(fastOn));
+  }
+
+  if (status.overlay_status) {
+    APP_STATE.overlay_status = status.overlay_status;
+    renderOverlayHudControls(status.overlay_status);
+  }
+
   const audioBtn = document.getElementById("btn-scanner-audio");
   if (audioBtn) {
     const audioOn = status.audio_enabled !== false;
@@ -629,10 +688,10 @@ function renderScannerHud(status) {
   if (activeCard && typeof activeCard === "object" && activeCard.item_name) {
     if (activeCard.needs_scroll || activeCard.is_partial_scroll) {
       renderScrollNeededInspector(activeCard);
+    } else if (activeCard.is_favorite || (status.last_saved_item && status.last_saved_item.item_id === activeCard.item_id)) {
+      renderSavedScannerBanner(activeCard, "FAVORITE_STAR", activeCard.ephemeral_eval || null);
     } else if (activeCard.ephemeral_eval) {
       renderEphemeralPreview(activeCard, activeCard.ephemeral_eval);
-    } else if (activeCard.is_favorite || (status.last_saved_item && status.last_saved_item.item_id === activeCard.item_id)) {
-      renderSavedScannerBanner(activeCard, "FAVORITE_STAR");
     }
   }
 }
@@ -725,6 +784,59 @@ function renderScrollNeededInspector(item) {
   _setInspectorActionButtons(item, { canCommit: false, canModifySaved: false });
 }
 
+function _resolveFiveTierPresentation(verdict) {
+  const v = verdict || {};
+  const rawCode = String(v.verdict || "SAFE_CRUSH").toUpperCase();
+  if (rawCode === "WISHLIST_UPGRADE" || rawCode === "UPGRADE" || Number(v.tier) === 1) {
+    return {
+      cssClass: "verdict-WISHLIST_UPGRADE",
+      tierNum: 1,
+      badge: v.badge || "📌 WISHLIST UPGRADE",
+      wrenchAction: "",
+    };
+  }
+  if (rawCode === "UNICORN_KEEPER" || Number(v.tier) === 2) {
+    const action = (v.unicorn_info && v.unicorn_info.action) || "";
+    return {
+      cssClass: "verdict-UNICORN_KEEPER",
+      tierNum: 2,
+      badge: v.badge || "🦄 UNICORN RECAL-BRIDGE",
+      wrenchAction: action,
+    };
+  }
+  if (rawCode === "META_FIT" || rawCode === "ARCHETYPE_KEEPER" || Number(v.tier) === 3) {
+    return {
+      cssClass: "verdict-META_FIT",
+      tierNum: 3,
+      badge: v.badge || "🎯 UNPINNED META FIT",
+      wrenchAction: "",
+    };
+  }
+  if (rawCode === "DONATE_EXPERTISE" || Number(v.tier) === 4) {
+    const rk = v.expertise_info && v.expertise_info.rank != null ? ` (Rank ${v.expertise_info.rank}/10)` : "";
+    return {
+      cssClass: "verdict-DONATE_EXPERTISE",
+      tierNum: 4,
+      badge: v.badge || `⭐ DONATE TO EXPERTISE${rk}`,
+      wrenchAction: "",
+    };
+  }
+  if (rawCode === "ALREADY_OWNED") {
+    return {
+      cssClass: "verdict-ALREADY_OWNED",
+      tierNum: 3,
+      badge: v.badge || "✓ ALREADY IN ARMORY",
+      wrenchAction: "",
+    };
+  }
+  return {
+    cssClass: "verdict-SAFE_CRUSH",
+    tierNum: 5,
+    badge: v.badge || "🗑️ SAFE JUNK",
+    wrenchAction: "",
+  };
+}
+
 function renderEphemeralPreview(item, verdict) {
   const strip = document.getElementById("ephemeral-triage-strip");
   const badgeEl = document.getElementById("ephemeral-verdict-badge");
@@ -732,36 +844,66 @@ function renderEphemeralPreview(item, verdict) {
   const scrollBanner = document.getElementById("inspector-scroll-banner");
   if (!strip || !badgeEl || !textEl) return;
 
-  const vCode = verdict.verdict || "SAFE_CRUSH";
-  strip.className = `ephemeral-triage-strip verdict-${vCode}`;
+  const vCode = String((verdict && verdict.verdict) || "SAFE_CRUSH").toUpperCase();
+  const pres = _resolveFiveTierPresentation(verdict);
+  strip.className = `ephemeral-triage-strip ${pres.cssClass}`;
   badgeEl.style.background = "";
   badgeEl.style.color = "";
-  badgeEl.textContent = verdict.badge || vCode;
+  badgeEl.textContent = pres.badge;
 
   const iName = _escInspector(item.item_name || item.brand_or_set || "Hovered Item");
   const slotLbl = item.slot ? `[${_escInspector(item.slot)}]` : "";
-  textEl.innerHTML = `<b>${iName} ${slotLbl}:</b> ${_escInspector(verdict.headline || "")} <span style="color:var(--text-muted);">(${_escInspector(verdict.detail || "")})</span>`;
+  const wrenchHtml = pres.wrenchAction
+    ? `<span class="unicorn-wrench-callout">${_escInspector(pres.wrenchAction)}</span>`
+    : "";
+  const expChip = pres.tierNum === 4 && verdict && verdict.expertise_info
+    ? ` <span class="badge badge-warn">Rank ${Number(verdict.expertise_info.rank || 0)}/10</span>`
+    : "";
+  textEl.innerHTML = `<b>${iName} ${slotLbl}:</b> ${_escInspector((verdict && verdict.headline) || "")}${expChip}${wrenchHtml} <span style="color:var(--text-muted);">(${_escInspector((verdict && verdict.detail) || "")})</span>`;
   if (scrollBanner) scrollBanner.classList.add("hidden");
 
   renderInspectorStatChips(item);
-  _setInspectorActionButtons(item, { canCommit: vCode !== "ALREADY_OWNED", canModifySaved: false });
+  _setInspectorActionButtons(item, { canCommit: vCode !== "ALREADY_OWNED" && !(verdict && verdict.already_in_armory), canModifySaved: Boolean(verdict && verdict.already_in_armory) });
 }
 
-function renderSavedScannerBanner(item, reason) {
+function renderSavedScannerBanner(item, reason, verdict = null) {
   const strip = document.getElementById("ephemeral-triage-strip");
   const badgeEl = document.getElementById("ephemeral-verdict-badge");
   const textEl = document.getElementById("ephemeral-verdict-text");
   const scrollBanner = document.getElementById("inspector-scroll-banner");
   if (!strip || !badgeEl || !textEl) return;
 
-  strip.className = "ephemeral-triage-strip verdict-UPGRADE";
-  badgeEl.style.background = "";
-  badgeEl.style.color = "";
-  badgeEl.textContent =
-    reason === "FORCE_SAVE" ? "📸 SAVED (F9)" : (reason === "SAVE_ALL_HOVERED" ? "📥 AUTO-RECORDED" : "★ STAR AUTO-SAVED");
+  const effectiveVerdict = verdict || (item && item.ephemeral_eval) || (
+    window.SHDStorageAdapter && typeof SHDStorageAdapter.evaluateLootFlagsJS === "function"
+      ? SHDStorageAdapter.evaluateLootFlagsJS(item, APP_STATE.inventory || [], APP_STATE)
+      : null
+  );
+  const saveTag = reason === "FORCE_SAVE" ? "📸 F9 SAVED" : (reason === "SAVE_ALL_HOVERED" ? "📥 AUTO-RECORDED" : "★ STAR SAVED");
 
-  const iName = _escInspector(item.item_name || item.brand_or_set || "Gear Item");
-  textEl.innerHTML = `<b>${iName} [${_escInspector(item.slot || "ARMOR")}]</b> saved with exact ${_escInspector(item.roll_source || "OCR_DIRECT")} values (0 screenshots saved)`;
+  if (effectiveVerdict && effectiveVerdict.verdict) {
+    const pres = _resolveFiveTierPresentation(effectiveVerdict);
+    strip.className = `ephemeral-triage-strip ${pres.cssClass}`;
+    badgeEl.style.background = "";
+    badgeEl.style.color = "";
+    badgeEl.textContent = pres.badge;
+    const iName = _escInspector(item.item_name || item.brand_or_set || "Gear Item");
+    const slotLbl = _escInspector(item.slot || "ARMOR");
+    const wrenchHtml = pres.wrenchAction
+      ? `<span class="unicorn-wrench-callout">${_escInspector(pres.wrenchAction)}</span>`
+      : "";
+    const expChip = pres.tierNum === 4 && effectiveVerdict.expertise_info
+      ? ` <span class="badge badge-warn">Rank ${Number(effectiveVerdict.expertise_info.rank || 0)}/10</span>`
+      : "";
+    textEl.innerHTML = `<span class="badge badge-gold" style="margin-right:4px;">${saveTag}</span> <b>${iName} [${slotLbl}]:</b> ${_escInspector(effectiveVerdict.headline || "Saved to Armory")}${expChip}${wrenchHtml} <span style="color:var(--text-muted);">(${_escInspector(effectiveVerdict.detail || item.roll_source || "OCR_DIRECT")})</span>`;
+  } else {
+    strip.className = "ephemeral-triage-strip verdict-WISHLIST_UPGRADE";
+    badgeEl.style.background = "";
+    badgeEl.style.color = "";
+    badgeEl.textContent = saveTag;
+    const iName = _escInspector(item.item_name || item.brand_or_set || "Gear Item");
+    textEl.innerHTML = `<b>${iName} [${_escInspector(item.slot || "ARMOR")}]</b> saved with exact ${_escInspector(item.roll_source || "OCR_DIRECT")} values (0 screenshots saved)`;
+  }
+
   if (scrollBanner) scrollBanner.classList.add("hidden");
 
   renderInspectorStatChips(item);
@@ -824,6 +966,179 @@ async function toggleScannerSaveMode() {
   const cur = Boolean(APP_STATE.scanner_status && APP_STATE.scanner_status.save_all_hovered);
   const st = await SHDStorageAdapter.toggleScanner({ save_all_hovered: !cur });
   renderScannerHud(st);
+}
+
+async function toggleFastSweepMode() {
+  const cur = APP_STATE.scanner_status ? APP_STATE.scanner_status.fast_sweep_mode !== false : true;
+  const st = await SHDStorageAdapter.toggleFastSweep(!cur);
+  renderScannerHud(st);
+  setIngestStatus(!cur ? "⚡ Fast Stash Sweep ENABLED: weak unscrolled Chest/BP tops auto-triage with zero stall!" : "⚡ Fast Stash Sweep OFF: all long cards prompt scroll.");
+}
+
+function renderOverlayHudControls(ovStatus) {
+  const st = ovStatus || APP_STATE.overlay_status || {};
+  const btn = document.getElementById("btn-scanner-overlay");
+  if (btn) {
+    const isOn = Boolean(st.enabled);
+    btn.className = isOn ? "btn btn-primary btn-xs" : "btn btn-outline btn-xs";
+    btn.textContent = isOn ? "👁️ Overlay: ON (F10)" : "👁️ ISAC Overlay (F10)";
+    btn.setAttribute("aria-pressed", String(isOn));
+    if (st.eac_note) btn.title = `${st.eac_note} (Hotkey: F10)`;
+  }
+  const sel = document.getElementById("overlay-corner-select");
+  if (sel && st.corner) {
+    sel.value = st.corner;
+  }
+}
+
+async function toggleOverlayHud() {
+  const cur = Boolean(APP_STATE.overlay_status && APP_STATE.overlay_status.enabled);
+  const corner = document.getElementById("overlay-corner-select")?.value || "TOP_RIGHT";
+  const ov = await SHDStorageAdapter.toggleOverlayHud({ enabled: !cur, corner });
+  APP_STATE.overlay_status = ov;
+  renderOverlayHudControls(ov);
+  setIngestStatus(
+    ov.enabled
+      ? `👁️ EAC-Safe Click-Through ISAC Overlay ENABLED (${ov.corner || corner} • Borderless Windowed • Press F10 to toggle)`
+      : "👁️ ISAC Corner Overlay hidden (press F10 anytime to re-enable)."
+  );
+}
+
+async function changeOverlayCorner(corner) {
+  const curEnabled = Boolean(APP_STATE.overlay_status && APP_STATE.overlay_status.enabled);
+  const ov = await SHDStorageAdapter.toggleOverlayHud({ enabled: curEnabled, corner });
+  APP_STATE.overlay_status = ov;
+  renderOverlayHudControls(ov);
+  setIngestStatus(`👁️ ISAC Overlay anchor set to ${corner.replace(/_/g, " ")}.`);
+}
+
+function isTargetPinnedInWishlist(targetType, targetId) {
+  const list = Array.isArray(APP_STATE.wishlists) ? APP_STATE.wishlists : [];
+  const tid = String(targetId || "").toLowerCase();
+  return list.some(
+    w => w && w.enabled !== false && w.rule_type === targetType && (
+      String(w.target_id || "").toLowerCase() === tid ||
+      (tid && String(w.target_id || "").toLowerCase() && (tid.includes(String(w.target_id).toLowerCase()) || String(w.target_id).toLowerCase().includes(tid)))
+    )
+  );
+}
+
+function renderWishlistStrip() {
+  const listEl = document.getElementById("wishlist-pills-list");
+  if (!listEl) return;
+  const activeRules = (APP_STATE.wishlists || []).filter(w => w && w.enabled !== false);
+  if (activeRules.length === 0) {
+    listEl.innerHTML = `<span class="inspector-empty-hint">No builds or custom bounties pinned yet — pin a Build in Tab 1 or click <b>+ Custom Bounty</b>.</span>`;
+    return;
+  }
+  listEl.innerHTML = activeRules.map(w => {
+    const isCustom = w.rule_type === "CUSTOM_SLOT_RULE";
+    const icon = isCustom ? "🎯" : (w.rule_type === "PINNED_LOADOUT" ? "💾" : "📌");
+    const extra = isCustom && w.slot && w.slot !== "ANY" ? ` [${w.slot}]` : "";
+    const tip = isCustom
+      ? `Custom Bounty: ${w.brand_or_set || "Any"} ${w.slot || "ANY"} • Core: ${w.desired_core || "ANY"} • Minors: ${(w.desired_minors || []).join(", ") || "Any"} • Min ${w.min_power_pct || 85}%`
+      : `Pinned ${w.rule_type === "PINNED_LOADOUT" ? "Loadout" : "Meta Build"} — triggers Tier 1 live upgrade alerts`;
+    const rid = _escInspector(w.rule_id);
+    return `
+      <span class="wishlist-pill ${isCustom ? "custom-bounty" : ""}" title="${_escInspector(tip)}">
+        <span>${icon} ${_escInspector(w.label || w.brand_or_set || "Wishlist")}${_escInspector(extra)}</span>
+        <button type="button" class="wishlist-pill-remove" onclick="deleteWishlistRuleAction('${rid}')" aria-label="Remove wishlist pin" title="Unpin / Delete rule">✕</button>
+      </span>
+    `;
+  }).join("");
+}
+
+async function togglePinBuildWishlist(buildId, buildName) {
+  try {
+    const res = await SHDStorageAdapter.toggleWishlistPin("PINNED_BUILD", buildId, buildName);
+    if (res && res.state) applyState(res.state);
+    else {
+      APP_STATE.wishlists = await SHDStorageAdapter.getWishlists();
+      renderWishlistStrip();
+      renderBuildMatrixView();
+    }
+    setIngestStatus(res && res.pinned ? `📌 Pinned '${buildName}' to Live Scanner Wishlist (Tier 1 alerts enabled)!` : `Unpinned '${buildName}' from Wishlist.`);
+  } catch (err) {
+    setIngestStatus(`❌ Failed toggling build wishlist pin: ${err.message || err}`);
+  }
+}
+
+async function togglePinLoadoutWishlist(loadoutId, loadoutName) {
+  try {
+    const res = await SHDStorageAdapter.toggleWishlistPin("PINNED_LOADOUT", loadoutId, loadoutName);
+    if (res && res.state) applyState(res.state);
+    else {
+      APP_STATE.wishlists = await SHDStorageAdapter.getWishlists();
+      renderWishlistStrip();
+      renderWorkbenchView();
+    }
+    setIngestStatus(res && res.pinned ? `📌 Pinned Loadout '${loadoutName}' to Live Scanner Wishlist!` : `Unpinned Loadout '${loadoutName}' from Wishlist.`);
+  } catch (err) {
+    setIngestStatus(`❌ Failed toggling loadout wishlist pin: ${err.message || err}`);
+  }
+}
+
+async function deleteWishlistRuleAction(ruleId) {
+  try {
+    const st = await SHDStorageAdapter.deleteWishlistRule(ruleId);
+    if (st) applyState(st);
+    setIngestStatus("Removed wishlist rule.");
+  } catch (err) {
+    setIngestStatus(`❌ Failed deleting wishlist rule: ${err.message || err}`);
+  }
+}
+
+function openWishlistRuleDialog() {
+  const dlg = document.getElementById("wishlist-rule-dialog");
+  const brandSel = document.getElementById("wl-brand");
+  if (!dlg || !brandSel) return;
+  const db = APP_STATE.canonical || {};
+  const opts = [`<option value="">-- Select Brand / Gear Set / Named --</option>`];
+  for (const [k] of iterCanonicalEntries(db.brand_sets)) opts.push(`<option value="${_escInspector(k)}">🟡 Brand: ${_escInspector(k)}</option>`);
+  for (const [k] of iterCanonicalEntries(db.gear_sets)) opts.push(`<option value="${_escInspector(k)}">🟢 Gear Set: ${_escInspector(k)}</option>`);
+  for (const [k] of iterCanonicalEntries(db.named_items)) opts.push(`<option value="${_escInspector(k)}">⭐ Named: ${_escInspector(k)}</option>`);
+  for (const [k] of iterCanonicalEntries(db.exotics)) opts.push(`<option value="${_escInspector(k)}">🔴 Exotic: ${_escInspector(k)}</option>`);
+  brandSel.innerHTML = opts.join("");
+  document.getElementById("wl-talent").value = "";
+  document.getElementById("wl-label").value = "";
+  if (!dlg.open) dlg.showModal();
+}
+
+function closeWishlistRuleDialog() {
+  const dlg = document.getElementById("wishlist-rule-dialog");
+  if (dlg && dlg.open) dlg.close();
+}
+
+async function submitWishlistRuleForm(event) {
+  event.preventDefault();
+  const brand = document.getElementById("wl-brand")?.value || "";
+  const slot = document.getElementById("wl-slot")?.value || "ANY";
+  const core = document.getElementById("wl-core")?.value || "ANY";
+  const minPower = Number(document.getElementById("wl-min-power")?.value || 85);
+  const talent = (document.getElementById("wl-talent")?.value || "").trim();
+  const customLabel = (document.getElementById("wl-label")?.value || "").trim();
+  const minors = Array.from(document.querySelectorAll('input[name="wl-minor"]:checked')).map(el => el.value).slice(0, 2);
+
+  if (!brand && !talent) {
+    alert("Select a Brand/Set/Item or specify a desired Talent.");
+    return;
+  }
+  const autoLabel = customLabel || `${brand || "Any"} ${slot === "ANY" ? "Gear" : slot}${talent ? ` (${talent})` : ""}`.trim();
+  const rule = {
+    rule_type: "CUSTOM_SLOT_RULE",
+    label: autoLabel,
+    brand_or_set: brand,
+    slot,
+    desired_core: core,
+    desired_minors: minors,
+    desired_talent: talent,
+    min_power_pct: minPower,
+    enabled: true,
+  };
+  closeWishlistRuleDialog();
+  const res = await SHDStorageAdapter.saveWishlistRule(rule);
+  if (res && res.state) applyState(res.state);
+  setIngestStatus(`📌 Pinned Custom Bounty: ${autoLabel}`);
 }
 
 async function toggleScannerAudio() {
@@ -1256,6 +1571,7 @@ function renderBuildMatrixView() {
       listEl.innerHTML = filtered
         .map(b => {
           const isAct = b.build_id === ACTIVE_BUILD_ID;
+          const isPinned = isTargetPinnedInWishlist("PINNED_BUILD", b.build_id);
           const pct = b.completion_pct || 0;
           const isLeg = b.status === "LEGACY";
           const barColor = pct >= 85 ? "var(--success)" : pct >= 55 ? "var(--shd-orange)" : "var(--warn)";
@@ -1264,7 +1580,10 @@ function renderBuildMatrixView() {
             <div class="blc-top">
               <div>
                 <div class="blc-name">${isLeg ? "📦 " : ""}${b.name}</div>
-                <span class="badge ${isLeg ? "badge-warn" : "badge-gold"}" style="margin-top:3px; display:inline-block;">${isLeg ? "LEGACY ARCHIVE" : (b.tier_badge || b.role)}</span>
+                <div style="display:flex; gap:4px; align-items:center; flex-wrap:wrap; margin-top:3px;">
+                  <span class="badge ${isLeg ? "badge-warn" : "badge-gold"}">${isLeg ? "LEGACY ARCHIVE" : (b.tier_badge || b.role)}</span>
+                  ${isPinned ? `<span class="badge" style="background:rgba(16,185,129,0.2);color:#a7f3d0;border-color:#10b981;">📌 PINNED</span>` : ""}
+                </div>
               </div>
               <div style="text-align:right;">
                 <div class="blc-pct">${pct}%</div>
@@ -1429,6 +1748,12 @@ function renderActiveBuildDetail() {
           <h2 class="bd-title" style="margin-top:4px;">${b.name}</h2>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn ${isTargetPinnedInWishlist("PINNED_BUILD", b.build_id) ? "btn-primary" : "btn-outline"} btn-sm" onclick="togglePinBuildWishlist('${b.build_id}', '${_escInspector(b.name).replace(/'/g, "\\'")}')" title="Pin/Unpin this Meta Build to your Live Scanner Wishlist for Tier 1 upgrade alerts">
+            ${isTargetPinnedInWishlist("PINNED_BUILD", b.build_id) ? "📌 Pinned" : "📌 Pin to Wishlist"}
+          </button>
+          <button class="btn btn-accent btn-sm" onclick="optimizeBuildInSetBuilder('${b.build_id}')" title="Open this build's Brand/Set counts, Exotic/Named anchors &amp; talents in the Permutational Set Optimizer">
+            🧮 Optimize in Set Builder
+          </button>
           <button class="btn btn-gold btn-sm" onclick="assembleAndSaveBuildFromMatrix('${b.build_id}')" title="Assemble this build from your owned Armory items + optimal 3x Gear Mods and save directly to your Locker">
             ⚡ Assemble &amp; Save to Locker
           </button>
@@ -1592,12 +1917,16 @@ function renderWorkbenchView() {
       savedEl.innerHTML = savedList
         .map(l => {
           const isAct = ACTIVE_WORKBENCH_LOADOUT && ACTIVE_WORKBENCH_LOADOUT.loadout_id === l.loadout_id;
+          const isPinned = isTargetPinnedInWishlist("PINNED_LOADOUT", l.loadout_id);
           const pW = (l.weapons || {}).primary || l.primary_weapon || "Pestilence";
           return `
           <div class="loadout-card ${isAct ? "active" : ""}" onclick="selectSavedLoadout('${l.loadout_id}', false)">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <div class="lc-name">${l.name}</div>
-              <button class="btn btn-danger btn-xs" onclick="event.stopPropagation(); deleteSavedLoadout('${l.loadout_id}')">✕</button>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
+              <div class="lc-name">${isPinned ? "📌 " : ""}${l.name}</div>
+              <div style="display:flex; gap:4px;">
+                <button class="btn ${isPinned ? "btn-primary" : "btn-outline"} btn-xs" onclick="event.stopPropagation(); togglePinLoadoutWishlist('${l.loadout_id}', '${_escInspector(l.name).replace(/'/g, "\\'")}')" title="${isPinned ? "Unpin from Wishlist" : "Pin Loadout to Live Scanner Wishlist"}">📌</button>
+                <button class="btn btn-danger btn-xs" onclick="event.stopPropagation(); deleteSavedLoadout('${l.loadout_id}')">✕</button>
+              </div>
             </div>
             <div class="lc-meta">${l.specialization || "Gunner"} • ${pW}</div>
           </div>
@@ -2544,7 +2873,608 @@ function exportWorkbenchShareCard() {
   const jsonStr = JSON.stringify(ACTIVE_WORKBENCH_LOADOUT, null, 2);
   navigator.clipboard.writeText(jsonStr).then(() => {
     setIngestStatus("📋 Copied Loadout JSON to Clipboard!");
+    const scStatus = document.getElementById("share-card-status");
+    if (scStatus) scStatus.textContent = "📋 Copied Loadout JSON to Clipboard!";
   });
+}
+
+// ============================================================================
+// v7.0 WORKBENCH DUAL-MODE: PERMUTATIONAL SET OPTIMIZER, MXSWAT IMPORT & SHARE CARD
+// ============================================================================
+
+function switchWorkbenchMode(mode) {
+  ACTIVE_WORKBENCH_MODE = mode === "optimizer" ? "optimizer" : "editor";
+  const edPane = document.getElementById("wb-editor-pane");
+  const optPane = document.getElementById("wb-optimizer-panel");
+  const btnEd = document.getElementById("btn-wb-mode-editor");
+  const btnOpt = document.getElementById("btn-wb-mode-optimizer");
+  const isOpt = ACTIVE_WORKBENCH_MODE === "optimizer";
+  if (edPane) edPane.classList.toggle("hidden", isOpt);
+  if (optPane) optPane.classList.toggle("hidden", !isOpt);
+  if (btnEd) {
+    btnEd.classList.toggle("active", !isOpt);
+    btnEd.setAttribute("aria-selected", String(!isOpt));
+  }
+  if (btnOpt) {
+    btnOpt.classList.toggle("active", isOpt);
+    btnOpt.setAttribute("aria-selected", String(isOpt));
+  }
+  if (isOpt) populateOptimizerControls();
+}
+
+function populateOptimizerControls() {
+  const db = APP_STATE.canonical || {};
+  const brands = iterCanonicalEntries(db.brand_sets).map(([k]) => k).sort();
+  const gearSets = iterCanonicalEntries(db.gear_sets).map(([k]) => k).sort();
+  const sig = `${brands.length}:${gearSets.length}`;
+
+  if (_OPT_CONTROLS_POPULATED_SIG !== sig) {
+    _OPT_CONTROLS_POPULATED_SIG = sig;
+    const brandOpts = [
+      `<option value="">-- Any / None --</option>`,
+      `<optgroup label="Gear Sets (4pc Keystones)">`,
+      ...gearSets.map(g => `<option value="${_escInspector(g)}">🟢 ${_escInspector(g)}</option>`),
+      `</optgroup>`,
+      `<optgroup label="High-End Brand Sets (1–3pc)">`,
+      ...brands.map(b => `<option value="${_escInspector(b)}">🟡 ${_escInspector(b)}</option>`),
+      `</optgroup>`,
+    ].join("");
+
+    ["opt-brand-1", "opt-brand-2", "opt-brand-3"].forEach((id, idx) => {
+      const sel = document.getElementById(id);
+      if (!sel) return;
+      const prev = sel.value;
+      sel.innerHTML = brandOpts;
+      if (prev) sel.value = prev;
+      else if (idx === 0 && gearSets.includes("Striker's Battlegear")) sel.value = "Striker's Battlegear";
+      else if (idx === 1 && brands.includes("Česká Výroba s.r.o.")) sel.value = "Česká Výroba s.r.o.";
+    });
+
+    const chestTalEl = document.getElementById("opt-chest-talent");
+    const bpTalEl = document.getElementById("opt-bp-talent");
+    const chestTals = Array.isArray(db.talents && db.talents.CHEST)
+      ? db.talents.CHEST
+      : ["Obliterate", "Glass Cannon", "Perfect Glass Cannon", "Spotter", "Headhunter", "Focus", "Intimidate", "Kinetic Momentum", "Unbreakable"];
+    const bpTals = Array.isArray(db.talents && db.talents.BACKPACK)
+      ? db.talents.BACKPACK
+      : ["Vigilance", "Perfect Vigilance", "Unstoppable Force", "Perfectly Unstoppable Force", "Bloodsucker", "Adrenaline Rush", "Companion", "Composure", "Wicked", "Combined Arms"];
+
+    if (chestTalEl) {
+      const prevC = chestTalEl.value;
+      chestTalEl.innerHTML = `<option value="ANY">ANY Chest Talent</option><option value="SET_CHEST">🟢 Gear Set Chest Talent</option>` +
+        chestTals.map(t => `<option value="${_escInspector(t)}">${_escInspector(t)}</option>`).join("");
+      if (prevC) chestTalEl.value = prevC;
+    }
+    if (bpTalEl) {
+      const prevB = bpTalEl.value;
+      bpTalEl.innerHTML = `<option value="ANY">ANY Backpack Talent</option><option value="SET_BACKPACK">🟢 Gear Set Backpack Talent</option>` +
+        bpTals.map(t => `<option value="${_escInspector(t)}">${_escInspector(t)}</option>`).join("");
+      if (prevB) bpTalEl.value = prevB;
+    }
+  }
+
+  const chipsEl = document.getElementById("opt-anchor-chips");
+  if (chipsEl) {
+    chipsEl.innerHTML = OPTIMIZER_ANCHOR_CHIPS.map(a => {
+      const isSel = OPTIMIZER_SELECTED_ANCHORS.has(a.name);
+      const safeName = _escInspector(a.name).replace(/'/g, "\\'");
+      return `<button type="button" class="opt-anchor-chip ${a.exotic ? "exotic" : ""} ${isSel ? "selected" : ""}" onclick="toggleOptimizerAnchor('${safeName}')">${a.exotic ? "🔴" : "⭐"} ${_escInspector(a.name)}</button>`;
+    }).join("");
+  }
+}
+
+function toggleOptimizerAnchor(anchorName) {
+  if (OPTIMIZER_SELECTED_ANCHORS.has(anchorName)) {
+    OPTIMIZER_SELECTED_ANCHORS.delete(anchorName);
+  } else {
+    OPTIMIZER_SELECTED_ANCHORS.add(anchorName);
+  }
+  populateOptimizerControls();
+}
+
+function toggleOptimizerCoresAny(isAny) {
+  ["opt-core-red", "opt-core-blue", "opt-core-yellow"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = Boolean(isAny);
+  });
+}
+
+function resetSetOptimizerForm() {
+  OPTIMIZER_SELECTED_ANCHORS = new Set();
+  OPTIMIZER_EXCLUDED_ITEM_IDS = [];
+  const b1 = document.getElementById("opt-brand-1");
+  const c1 = document.getElementById("opt-count-1");
+  const b2 = document.getElementById("opt-brand-2");
+  const c2 = document.getElementById("opt-count-2");
+  const b3 = document.getElementById("opt-brand-3");
+  const c3 = document.getElementById("opt-count-3");
+  if (b1) b1.value = "Striker's Battlegear";
+  if (c1) c1.value = "4";
+  if (b2) b2.value = "Česká Výroba s.r.o.";
+  if (c2) c2.value = "1";
+  if (b3) b3.value = "";
+  if (c3) c3.value = "0";
+  const anyChk = document.getElementById("opt-cores-any");
+  if (anyChk) { anyChk.checked = true; toggleOptimizerCoresAny(true); }
+  const ct = document.getElementById("opt-chest-talent");
+  const bt = document.getElementById("opt-bp-talent");
+  if (ct) ct.value = "ANY";
+  if (bt) bt.value = "ANY";
+  const mm = document.getElementById("opt-max-missing");
+  if (mm) mm.value = "1";
+  const ar = document.getElementById("opt-allow-recal");
+  if (ar) ar.checked = true;
+  populateOptimizerControls();
+  const resEl = document.getElementById("wb-optimizer-results");
+  if (resEl) resEl.innerHTML = `<div class="empty-state" style="padding:18px;">Optimizer constraints reset. Click <b>⚡ Solve Stash Permutations</b> to run!</div>`;
+}
+
+function _applyRecipeToOptimizerForm(recipe) {
+  if (!recipe) return;
+  populateOptimizerControls();
+  const brandReqs = Array.isArray(recipe.brand_requirements)
+    ? recipe.brand_requirements
+    : (Array.isArray(recipe.required_sets) ? recipe.required_sets : []);
+  for (let i = 1; i <= 3; i++) {
+    const br = brandReqs[i - 1];
+    const bEl = document.getElementById(`opt-brand-${i}`);
+    const cEl = document.getElementById(`opt-count-${i}`);
+    const bName = br && (br.brand || br.brand_or_set || "");
+    if (bEl && cEl) {
+      if (bName && Number(br.count) > 0) {
+        bEl.value = bName;
+        cEl.value = String(Math.min(4, Math.max(1, Number(br.count))));
+      } else {
+        bEl.value = "";
+        cEl.value = "0";
+      }
+    }
+  }
+  OPTIMIZER_SELECTED_ANCHORS = new Set(Array.isArray(recipe.exotic_or_named_anchors) ? recipe.exotic_or_named_anchors : []);
+  OPTIMIZER_EXCLUDED_ITEM_IDS = [];
+  populateOptimizerControls();
+
+  const anyChk = document.getElementById("opt-cores-any");
+  if (recipe.target_cores && typeof recipe.target_cores === "object") {
+    const r = Number(recipe.target_cores.RED || 0);
+    const bl = Number(recipe.target_cores.BLUE || 0);
+    const y = Number(recipe.target_cores.YELLOW || 0);
+    if (r + bl + y > 0 && anyChk) {
+      anyChk.checked = false;
+      toggleOptimizerCoresAny(false);
+      const rEl = document.getElementById("opt-core-red");
+      const bEl = document.getElementById("opt-core-blue");
+      const yEl = document.getElementById("opt-core-yellow");
+      if (rEl) rEl.value = String(r);
+      if (bEl) bEl.value = String(bl);
+      if (yEl) yEl.value = String(y);
+    }
+  } else if (anyChk) {
+    anyChk.checked = true;
+    toggleOptimizerCoresAny(true);
+  }
+
+  const ct = document.getElementById("opt-chest-talent");
+  if (ct && recipe.chest_talent) {
+    const matchOpt = Array.from(ct.options).find(o => o.value.toLowerCase() === String(recipe.chest_talent).toLowerCase());
+    ct.value = matchOpt ? matchOpt.value : "ANY";
+  }
+  const bt = document.getElementById("opt-bp-talent");
+  if (bt && recipe.backpack_talent) {
+    const matchOpt = Array.from(bt.options).find(o => o.value.toLowerCase() === String(recipe.backpack_talent).toLowerCase());
+    bt.value = matchOpt ? matchOpt.value : "ANY";
+  }
+  const wp = document.getElementById("opt-weapon");
+  if (wp && recipe.primary_weapon) {
+    const pLow = String(recipe.primary_weapon).split("(")[0].trim().toLowerCase();
+    const mOpt = Array.from(wp.options).find(o => o.value.toLowerCase().includes(pLow) || pLow.includes(o.value.toLowerCase()));
+    if (mOpt) wp.value = mOpt.value;
+  }
+  const objSel = document.getElementById("opt-objective");
+  if (objSel && recipe.objective) objSel.value = recipe.objective;
+}
+
+async function optimizeBuildInSetBuilder(buildId) {
+  const b = (APP_STATE.evaluated_builds || []).find(x => x.build_id === buildId);
+  if (!b) return;
+  const brandCounts = {};
+  const anchors = [];
+  const slots = b.slot_breakdown || {};
+  for (const s of ALL_SLOTS) {
+    const sb = slots[s] || {};
+    const rawPiece = String(sb.target_item_name || sb.raw_brand || sb.display_name || "").replace(/^Missing:\s*/i, "").replace(/\s*\([^)]+\)\s*$/, "").trim();
+    const pBrand = resolveParentBrand(sb.brand || rawPiece);
+    const knownAnchor = OPTIMIZER_ANCHOR_CHIPS.find(a => a.name.toLowerCase() === rawPiece.toLowerCase() || rawPiece.toLowerCase().includes(a.name.toLowerCase()));
+    if (knownAnchor && !anchors.includes(knownAnchor.name)) {
+      anchors.push(knownAnchor.name);
+      if (knownAnchor.exotic) continue;
+    }
+    if (pBrand && pBrand !== "Unknown" && sb.rarity !== "EXOTIC") {
+      brandCounts[pBrand] = (brandCounts[pBrand] || 0) + 1;
+    }
+  }
+  const brandReqs = Object.entries(brandCounts)
+    .sort((a, b2) => b2[1] - a[1])
+    .slice(0, 3)
+    .map(([brand, count]) => ({ brand, count }));
+
+  const chestS = slots.CHEST || {};
+  const bpS = slots.BACKPACK || {};
+  const chestTal = chestS.rarity === "GEAR_SET" ? "SET_CHEST" : (chestS.talent || "ANY");
+  const bpTal = bpS.rarity === "GEAR_SET" ? "SET_BACKPACK" : (bpS.talent || "ANY");
+  const role = String(b.role || "RED_DPS").toUpperCase();
+  const objective = ["SKILL_DPS", "CROWD_CONTROL"].includes(role)
+    ? "SKILL_DAMAGE"
+    : ["TECH_TANK", "ARMOR_TANK", "HYBRID_BRUISER"].includes(role)
+    ? "BALANCED_EHP"
+    : "SUSTAINED_DPS";
+
+  switchMainView("workbench");
+  switchWorkbenchMode("optimizer");
+  _applyRecipeToOptimizerForm({
+    brand_requirements: brandReqs,
+    exotic_or_named_anchors: anchors,
+    chest_talent: chestTal,
+    backpack_talent: bpTal,
+    target_cores: b.target_cores || null,
+    primary_weapon: (b.primary_weapons && b.primary_weapons[0]) || "St. Elmo's Engine",
+    specialization: b.specialization || "Gunner",
+    objective,
+  });
+  await runSetOptimizer();
+  setIngestStatus(`🧮 Pre-populated Permutational Set Optimizer from '${b.name}'!`);
+}
+
+function _collectOptimizerRecipeFromForm() {
+  const brandReqs = [];
+  for (let i = 1; i <= 3; i++) {
+    const bVal = document.getElementById(`opt-brand-${i}`)?.value || "";
+    const cVal = Number(document.getElementById(`opt-count-${i}`)?.value || 0);
+    if (bVal && cVal > 0) brandReqs.push({ brand: bVal, count: cVal });
+  }
+  const anyCores = Boolean(document.getElementById("opt-cores-any")?.checked);
+  const targetCores = anyCores
+    ? null
+    : {
+        RED: Number(document.getElementById("opt-core-red")?.value || 0),
+        BLUE: Number(document.getElementById("opt-core-blue")?.value || 0),
+        YELLOW: Number(document.getElementById("opt-core-yellow")?.value || 0),
+      };
+  const objective = document.getElementById("opt-objective")?.value || "SUSTAINED_DPS";
+  const idealMinors = objective === "SKILL_DAMAGE"
+    ? ["SKILL_DAMAGE", "SKILL_HASTE"]
+    : ["CRITICAL_HIT_CHANCE", "CRITICAL_HIT_DAMAGE"];
+
+  return {
+    brand_requirements: brandReqs,
+    exotic_or_named_anchors: Array.from(OPTIMIZER_SELECTED_ANCHORS),
+    chest_talent: document.getElementById("opt-chest-talent")?.value || "ANY",
+    backpack_talent: document.getElementById("opt-bp-talent")?.value || "ANY",
+    target_cores: targetCores,
+    ideal_minors: idealMinors,
+    primary_weapon: document.getElementById("opt-weapon")?.value || "St. Elmo's Engine",
+    weapon_talent: (ACTIVE_WORKBENCH_LOADOUT && ACTIVE_WORKBENCH_LOADOUT.weapon_talent) || "",
+    weapon_expertise: Number((ACTIVE_WORKBENCH_LOADOUT && ACTIVE_WORKBENCH_LOADOUT.weapon_expertise) || 27),
+    specialization: (ACTIVE_WORKBENCH_LOADOUT && ACTIVE_WORKBENCH_LOADOUT.specialization) || "Gunner",
+    objective,
+    max_missing_slots: Number(document.getElementById("opt-max-missing")?.value ?? 1),
+    excluded_item_ids: OPTIMIZER_EXCLUDED_ITEM_IDS.slice(),
+    allow_recalibration: Boolean(document.getElementById("opt-allow-recal")?.checked),
+    top_n: 5,
+  };
+}
+
+async function runSetOptimizer() {
+  const resEl = document.getElementById("wb-optimizer-results");
+  if (resEl) resEl.innerHTML = `<div class="empty-state" style="padding:18px;">⚡ Evaluating slot-agnostic Stash permutations &amp; 7-Bucket ballistics...</div>`;
+  try {
+    const recipe = _collectOptimizerRecipeFromForm();
+    const resp = await SHDStorageAdapter.solvePermutations(recipe);
+    LAST_OPTIMIZER_RESPONSE = resp;
+    renderSetOptimizerResults(resp);
+  } catch (err) {
+    if (resEl) resEl.innerHTML = `<div class="empty-state" style="color:var(--danger);">❌ Optimizer error: ${_escInspector(err.message || String(err))}</div>`;
+  }
+}
+
+async function excludeOptimizerItemAndResolve(itemId) {
+  if (itemId && !OPTIMIZER_EXCLUDED_ITEM_IDS.includes(itemId)) {
+    OPTIMIZER_EXCLUDED_ITEM_IDS.push(itemId);
+  }
+  await runSetOptimizer();
+}
+
+async function clearOptimizerExclusions() {
+  OPTIMIZER_EXCLUDED_ITEM_IDS = [];
+  await runSetOptimizer();
+}
+
+function renderSetOptimizerResults(resp) {
+  const resEl = document.getElementById("wb-optimizer-results");
+  if (!resEl) return;
+  const results = (resp && Array.isArray(resp.results)) ? resp.results : [];
+  const elapsed = Number((resp && resp.elapsed_ms) || 0).toFixed(1);
+  const combos = Number((resp && resp.combinations_evaluated) || 0).toLocaleString();
+
+  const exclHtml = OPTIMIZER_EXCLUDED_ITEM_IDS.length > 0
+    ? `<button type="button" class="btn btn-outline btn-xs" onclick="clearOptimizerExclusions()">🧹 Clear ${OPTIMIZER_EXCLUDED_ITEM_IDS.length} Excluded Item(s)</button>`
+    : "";
+
+  const kpiBar = `
+    <div class="opt-kpi-bar">
+      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+        <span class="badge badge-accent">⚡ SOLVED IN ${elapsed} ms</span>
+        <span><b>${combos}</b> Combos Evaluated</span>
+        <span>• <b>${results.length}</b> Top Ranked Solutions</span>
+      </div>
+      ${exclHtml}
+    </div>
+  `;
+
+  if (results.length === 0) {
+    resEl.innerHTML = kpiBar + `<div class="empty-state" style="padding:18px;">No legal 6-slot combination satisfied all constraints. Try increasing <b>Allow Missing Pieces</b> to <b>1</b> or <b>2</b>, or toggle <b>Any Core Split</b>.</div>`;
+    return;
+  }
+
+  const cardsHtml = results.map((r, idx) => {
+    const bal = r.ballistics || {};
+    const cores = r.cores || { RED: 0, BLUE: 0, YELLOW: 0 };
+    const chc = Number(bal.chc_pct || 0);
+    const rawChc = Number(bal.raw_uncapped_chc_pct != null ? bal.raw_uncapped_chc_pct : chc);
+    const chcCls = rawChc > 60.5 ? "chc-over" : "chc-ok";
+    const chcLabel = rawChc > 60.5 ? `CHC ${chc.toFixed(1)}% (Raw ${rawChc.toFixed(1)}%)` : `CHC ${chc.toFixed(1)}% / 60%`;
+    const wrenches = Array.isArray(r.wrench_plan) ? r.wrench_plan : [];
+    const missingRules = Array.isArray(r.suggested_wishlist_rules) ? r.suggested_wishlist_rules : [];
+    const ownedBadge = r.missing_slots_count === 0
+      ? `<span class="badge" style="background:rgba(34,197,94,0.2);color:#86efac;border-color:#22c55e;">✅ 6/6 OWNED</span>`
+      : `<span class="badge badge-warn">🎒 ${r.owned_slots_count}/6 Owned • 🎯 ${r.missing_slots_count} Farm</span>`;
+
+    const slotPills = ALL_SLOTS.map(slot => {
+      const sv = (r.slot_breakdown || {})[slot] || {};
+      const isFarm = !sv.item_id || sv.status === "FARM_TARGET" || sv.status === "MISSING";
+      const hasWrench = Boolean(sv.wrench_action) || wrenches.some(w => w.toUpperCase().startsWith(slot));
+      const exclBtn = !isFarm && sv.item_id
+        ? `<button type="button" class="wishlist-pill-remove" title="Exclude this item &amp; re-solve" onclick="excludeOptimizerItemAndResolve('${_escInspector(sv.item_id)}')">🚫</button>`
+        : "";
+      const dropHint = isFarm && sv.drop_pool && DROP_POOL_LABELS[sv.drop_pool]
+        ? `<div style="font-size:9.5px; color:var(--warn); margin-top:2px;">${_escInspector(sv.drop_pool.replace(/_/g, " "))}</div>`
+        : "";
+      return `
+        <div class="opt-slot-mini ${isFarm ? "is-farm" : ""}" title="${_escInspector(sv.wrench_action || sv.acquisition_hint || "")}">
+          <div class="opt-slot-mini-hdr">
+            <span>${slot} ${hasWrench ? "🔧" : ""}</span>
+            <span>${isFarm ? "🎯 FARM" : "🎒"}${exclBtn}</span>
+          </div>
+          <div style="font-weight:800; color:#fff;">${_escInspector(sv.item_name || sv.display_name || sv.brand || slot)}</div>
+          <div style="color:var(--text-muted);">${_escInspector(sv.brand || "")}${sv.talent ? ` • ★ ${_escInspector(sv.talent)}` : ""}</div>
+          ${dropHint}
+        </div>
+      `;
+    }).join("");
+
+    return `
+      <div class="opt-result-card ${r.rank === 1 ? "rank-1" : ""}">
+        <div class="opt-rc-top">
+          <div class="opt-rc-kpis">
+            <span class="badge badge-gold">#${r.rank || (idx + 1)}</span>
+            ${ownedBadge}
+            <span class="opt-kpi-chip dps">Sust: ${((bal.sustained_dps || 0) / 1e6).toFixed(2)}M</span>
+            <span class="opt-kpi-chip burst">Burst: ${((bal.burst_dps || 0) / 1e6).toFixed(2)}M</span>
+            <span class="opt-kpi-chip armor">Armor: ${((bal.total_armor || 0) / 1e6).toFixed(2)}M (${cores.RED || 0}R/${cores.BLUE || 0}B/${bal.effective_yellow_tiers != null ? bal.effective_yellow_tiers : (cores.YELLOW || 0)}Y)</span>
+            <span class="opt-kpi-chip ${chcCls}">${chcLabel} • CHD ${Number(bal.chd_pct || 0).toFixed(0)}%</span>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary btn-xs" onclick="loadPermutationIntoWorkbench(${idx})">🛠️ Load into Workbench</button>
+            ${r.missing_slots_count > 0 || missingRules.length > 0 ? `<button type="button" class="btn btn-gold btn-xs" onclick="pinPermutationMissingToWishlist(${idx})">📌 Pin Missing Slot(s) to Wishlist</button>` : ""}
+          </div>
+        </div>
+        <div class="opt-slots-mini-grid">${slotPills}</div>
+        ${wrenches.length > 0 ? `<div class="opt-wrench-list">${wrenches.map(w => `<span class="opt-wrench-badge">${_escInspector(w)}</span>`).join("")}</div>` : `<div class="muted-sub">✅ Zero Tinkering Recalibrations needed on owned slots • Optimal Mods: ${_escInspector((r.gear_mods || []).join(" + "))}</div>`}
+      </div>
+    `;
+  }).join("");
+
+  resEl.innerHTML = kpiBar + cardsHtml;
+}
+
+function loadPermutationIntoWorkbench(rankIdx) {
+  const results = (LAST_OPTIMIZER_RESPONSE && LAST_OPTIMIZER_RESPONSE.results) || [];
+  const res = results[rankIdx];
+  if (!res) return;
+  const recipe = (LAST_OPTIMIZER_RESPONSE && LAST_OPTIMIZER_RESPONSE.recipe) || {};
+  const slotsObj = {};
+  for (const s of ALL_SLOTS) {
+    const sv = (res.slot_breakdown || {})[s] || {};
+    slotsObj[s] = {
+      item_id: sv.item_id || null,
+      brand: resolveParentBrand(sv.brand || sv.raw_brand || sv.item_name || "Česká Výroba s.r.o."),
+      item_name: sv.item_name || sv.display_name || sv.brand || s,
+      rarity: sv.rarity || "HIGH_END",
+      core_type: sv.core_type || "WEAPON_DAMAGE",
+      core_val: sv.core_val != null ? sv.core_val : 15.0,
+      minors: (sv.minors || sv.minor_attributes || []).map(m => ({ type: m.type || m.stat, val: Number(m.val ?? m.value ?? 0) })),
+      talent: typeof sv.talent === "object" && sv.talent ? (sv.talent.name || "") : (sv.talent || ""),
+    };
+  }
+  const pWeap = recipe.primary_weapon || (res.ballistics && res.ballistics.weapon_name) || "St. Elmo's Engine";
+  ACTIVE_WORKBENCH_LOADOUT = {
+    loadout_id: `opt_rank${res.rank || (rankIdx + 1)}_${Date.now()}`,
+    name: `Optimized #${res.rank || (rankIdx + 1)} (${res.owned_slots_count}/6 Owned)`,
+    archetype: recipe.objective === "SKILL_DAMAGE" ? "SKILL_DPS" : recipe.objective === "BALANCED_EHP" ? "TECH_TANK" : "RED_DPS",
+    specialization: recipe.specialization || "Gunner",
+    primary_weapon: pWeap,
+    weapons: { primary: pWeap, secondary: "ACS-12" },
+    weapon_talent: recipe.weapon_talent || "",
+    weapon_expertise: Number(recipe.weapon_expertise != null ? recipe.weapon_expertise : 27),
+    gear_mods: Array.isArray(res.gear_mods) && res.gear_mods.length === 3 ? res.gear_mods.slice() : ["MOD_CHD", "MOD_CHD", "MOD_CHD"],
+    notes: (res.wrench_plan || []).length ? `Wrench Plan:\n- ${(res.wrench_plan || []).join("\n- ")}` : "Assembled via Permutational Set Optimizer.",
+    slots: slotsObj,
+  };
+  WORKBENCH_BASELINE_SNAPSHOT = JSON.parse(JSON.stringify(ACTIVE_WORKBENCH_LOADOUT));
+  switchWorkbenchMode("editor");
+  renderWorkbenchView();
+  setIngestStatus(`🛠️ Loaded Rank #${res.rank || (rankIdx + 1)} permutation into 6-Slot Workbench!`);
+}
+
+async function pinPermutationMissingToWishlist(rankIdx) {
+  const results = (LAST_OPTIMIZER_RESPONSE && LAST_OPTIMIZER_RESPONSE.results) || [];
+  const res = results[rankIdx];
+  if (!res) return;
+  let rules = Array.isArray(res.suggested_wishlist_rules) ? res.suggested_wishlist_rules : [];
+  if (rules.length === 0) {
+    for (const s of ALL_SLOTS) {
+      const sv = (res.slot_breakdown || {})[s] || {};
+      if (!sv.item_id || sv.status === "FARM_TARGET" || sv.status === "MISSING") {
+        rules.push({
+          rule_type: "CUSTOM_SLOT_RULE",
+          label: `Farm ${sv.item_name || sv.brand || s} (${s})`,
+          brand_or_set: sv.brand || "",
+          slot: s,
+          desired_core: sv.core_type || "ANY",
+          desired_minors: (sv.minor_attributes || sv.minors || []).map(m => m.type || m.stat).filter(Boolean),
+          desired_talent: typeof sv.talent === "object" && sv.talent ? (sv.talent.name || "") : (sv.talent || ""),
+          min_power_pct: 85.0,
+          enabled: true,
+        });
+      }
+    }
+  }
+  let pinnedCount = 0;
+  let latestState = null;
+  for (const r of rules) {
+    const out = await SHDStorageAdapter.saveWishlistRule(r);
+    if (out && out.state) latestState = out.state;
+    pinnedCount += 1;
+  }
+  if (latestState) applyState(latestState);
+  setIngestStatus(`📌 Pinned ${pinnedCount} missing farm slot(s) from Rank #${res.rank || (rankIdx + 1)} to your Live Scanner Wishlist!`);
+}
+
+function openImportBuildDialog() {
+  const dlg = document.getElementById("import-build-dialog");
+  if (!dlg) return;
+  const fb = document.getElementById("import-build-feedback");
+  if (fb) fb.textContent = "";
+  if (!dlg.open) dlg.showModal();
+}
+
+function closeImportBuildDialog() {
+  const dlg = document.getElementById("import-build-dialog");
+  if (dlg && dlg.open) dlg.close();
+}
+
+async function submitImportBuild(openInOptimizer = false) {
+  const payload = (document.getElementById("import-build-payload")?.value || "").trim();
+  const saveLocker = Boolean(document.getElementById("import-save-locker")?.checked);
+  const fb = document.getElementById("import-build-feedback");
+  if (!payload) {
+    if (fb) fb.textContent = "⚠️ Paste an mxswat URL, #/v7/ link, JSON, or build text first.";
+    return;
+  }
+  try {
+    if (fb) fb.textContent = "🔍 Decoding build payload...";
+    const res = await SHDStorageAdapter.importMxswatBuild(payload, saveLocker);
+    if (res && res.state) applyState(res.state);
+    if (res && res.loadout) {
+      ACTIVE_WORKBENCH_LOADOUT = JSON.parse(JSON.stringify(res.loadout));
+      WORKBENCH_BASELINE_SNAPSHOT = JSON.parse(JSON.stringify(res.loadout));
+    }
+    closeImportBuildDialog();
+    switchMainView("workbench");
+    if (openInOptimizer && res && res.recipe) {
+      switchWorkbenchMode("optimizer");
+      _applyRecipeToOptimizerForm(res.recipe);
+      await runSetOptimizer();
+      setIngestStatus(`🧮 Imported (${res.source_format || "BUILD"}) & solved Stash permutations!`);
+    } else {
+      switchWorkbenchMode("editor");
+      renderWorkbenchView();
+      const warnMsg = Array.isArray(res && res.warnings) && res.warnings.length ? ` (${res.warnings[0]})` : "";
+      setIngestStatus(`🔗 Imported '${(res && res.loadout && res.loadout.name) || "Build"}' [${(res && res.source_format) || "OK"}] into Workbench!${warnMsg}`);
+    }
+  } catch (err) {
+    if (fb) fb.textContent = `❌ Import failed: ${err.message || err}`;
+  }
+}
+
+async function handleHashShareRoute() {
+  const h = window.location.hash || "";
+  if (!h.startsWith("#/v7/")) return;
+  try {
+    const res = await SHDStorageAdapter.importMxswatBuild(window.location.href, false);
+    if (res && res.loadout) {
+      ACTIVE_WORKBENCH_LOADOUT = JSON.parse(JSON.stringify(res.loadout));
+      WORKBENCH_BASELINE_SNAPSHOT = JSON.parse(JSON.stringify(res.loadout));
+      switchMainView("workbench");
+      switchWorkbenchMode("editor");
+      renderWorkbenchView();
+      setIngestStatus(`🔗 Loaded shared #/v7/ build '${res.loadout.name || "Shared Loadout"}' into Workbench!`);
+    }
+  } catch (err) {
+    console.warn("Hash route decode warning:", err);
+  }
+}
+
+async function openShareCardDialog() {
+  if (!ACTIVE_WORKBENCH_LOADOUT) renderWorkbenchView();
+  if (!ACTIVE_WORKBENCH_LOADOUT) return;
+  recalcWorkbench();
+  const dlg = document.getElementById("share-card-dialog");
+  const urlInput = document.getElementById("share-card-url-input");
+  const frame = document.getElementById("share-card-preview-frame");
+  const statusEl = document.getElementById("share-card-status");
+  if (!dlg) return;
+  if (statusEl) statusEl.textContent = "🖼️ Rendering SHD Visual Share Card & #/v7/ Link...";
+  if (!dlg.open) dlg.showModal();
+
+  try {
+    const data = await SHDStorageAdapter.exportShareCard(ACTIVE_WORKBENCH_LOADOUT);
+    LAST_SHARE_CARD_DATA = data;
+    const rawHash = (data && data.share_url) || (SHDStorageAdapter.encodeV7ShareHashJS ? SHDStorageAdapter.encodeV7ShareHashJS(ACTIVE_WORKBENCH_LOADOUT) : "");
+    const fullUrl = rawHash.startsWith("http")
+      ? rawHash
+      : `${window.location.origin}${window.location.pathname}${rawHash.startsWith("#") ? rawHash : `#${rawHash}`}`;
+    if (urlInput) urlInput.value = fullUrl;
+    if (frame && data && data.html) frame.srcdoc = data.html;
+    if (statusEl) statusEl.textContent = "✅ Visual Share Card ready — copy #/v7/ link, download standalone HTML, or Print/Save PNG!";
+  } catch (err) {
+    if (statusEl) statusEl.textContent = `❌ Share card error: ${err.message || err}`;
+  }
+}
+
+function closeShareCardDialog() {
+  const dlg = document.getElementById("share-card-dialog");
+  if (dlg && dlg.open) dlg.close();
+}
+
+function copyShareCardUrl() {
+  const inp = document.getElementById("share-card-url-input");
+  if (!inp || !inp.value) return;
+  navigator.clipboard.writeText(inp.value).then(() => {
+    const st = document.getElementById("share-card-status");
+    if (st) st.textContent = "🔗 Copied portable #/v7/ Share Link to Clipboard!";
+    setIngestStatus("🔗 Copied portable #/v7/ Share Link to Clipboard!");
+  });
+}
+
+function downloadShareCardHtml() {
+  if (!LAST_SHARE_CARD_DATA || !LAST_SHARE_CARD_DATA.html) return;
+  const slug = String((ACTIVE_WORKBENCH_LOADOUT && ACTIVE_WORKBENCH_LOADOUT.name) || "shd_build").toLowerCase().replace(/[^a-z0-9]+/g, "_");
+  const blob = new Blob([LAST_SHARE_CARD_DATA.html], { type: "text/html" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${slug}_share_card.html`;
+  a.click();
+  const st = document.getElementById("share-card-status");
+  if (st) st.textContent = `⬇️ Downloaded ${slug}_share_card.html!`;
+}
+
+function printShareCardPreview() {
+  const frame = document.getElementById("share-card-preview-frame");
+  if (frame && frame.contentWindow) {
+    frame.contentWindow.focus();
+    frame.contentWindow.print();
+  }
 }
 
 // ============================================================================
@@ -2753,7 +3683,14 @@ function filterArmoryArchetype(archKey, btnEl) {
   renderArmoryGrid();
 }
 
-function _renderSingleArmoryCard(it, usageMap, trashIds) {
+function filterArmoryTriage(triageKey, btnEl) {
+  ACTIVE_ARMORY_TRIAGE = triageKey || "ALL";
+  document.querySelectorAll("#armory-triage-pills .filter-pill").forEach(b => b.classList.remove("active"));
+  if (btnEl) btnEl.classList.add("active");
+  renderArmoryGrid();
+}
+
+function _renderSingleArmoryCard(it, usageMap, trashIds, lootFlag = null) {
   const cat = inferItemCategory(it);
   const c = it.core_attribute || {};
   const coreClass = c.type === "ARMOR" ? "core-blue" : c.type === "SKILL_TIER" ? "core-yellow" : "core-red";
@@ -2804,6 +3741,13 @@ function _renderSingleArmoryCard(it, usageMap, trashIds) {
 
   const slotLabel = cat === "WEAPON" ? `🔫 ${it.weapon_class || it.slot}` : it.slot;
   const showEquipBtn = cat !== "SKILL_MOD";
+  const flagTier = lootFlag ? Number(lootFlag.tier || 5) : null;
+  const lootFlagHtml = lootFlag
+    ? `<span class="loot-flag-badge tier-${flagTier}" title="${_escInspector(lootFlag.headline || "")}${lootFlag.detail ? ` — ${_escInspector(lootFlag.detail)}` : ""}">${_escInspector(lootFlag.badge || lootFlag.verdict)}</span>`
+    : "";
+  const unicornHintHtml = lootFlag && lootFlag.unicorn_info && lootFlag.unicorn_info.action
+    ? `<div style="font-size:10.5px;color:#e9d5ff;background:rgba(168,85,247,0.16);border:1px solid rgba(192,132,252,0.4);border-radius:4px;padding:3px 6px;">${_escInspector(lootFlag.unicorn_info.action)}</div>`
+    : "";
 
   return `
     <div class="armory-card ${rarityClass}">
@@ -2811,6 +3755,7 @@ function _renderSingleArmoryCard(it, usageMap, trashIds) {
         <div>
           <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap;">
             <span class="sec-slot-tag">${slotLabel}</span>
+            ${lootFlagHtml}
             <span class="archetype-badge" title="${archMeta.title}">${archMeta.label}</span>
             ${expBadge}
             ${provHtml}
@@ -2821,6 +3766,7 @@ function _renderSingleArmoryCard(it, usageMap, trashIds) {
         <button class="btn-fav ${it.is_favorite ? "fav" : ""}" onclick="toggleItemFavorite('${it.item_id}')" title="Favorite / Lock Item">★</button>
       </div>
 
+      ${unicornHintHtml}
       ${it.crop_image_path ? `<img src="${it.crop_image_path}" class="ac-crop-img" alt="OCR Crop" onerror="this.style.display='none'" />` : ""}
 
       <div class="ac-stats-box">
@@ -2862,11 +3808,25 @@ function renderArmoryGrid() {
 
   const trashIds = new Set((APP_STATE.deconstruct_candidates || []).map(d => d.item_id));
   const usageMap = APP_STATE.item_usage || {};
+  const flagMap = {};
+  if (window.SHDStorageAdapter && typeof SHDStorageAdapter.evaluateLootFlagsJS === "function") {
+    for (const it of APP_STATE.inventory || []) {
+      flagMap[it.item_id] = SHDStorageAdapter.evaluateLootFlagsJS(it, APP_STATE.inventory || [], APP_STATE);
+    }
+  }
 
   const filtered = (APP_STATE.inventory || []).filter(it => {
     const cat = inferItemCategory(it);
     const tags = it.archetype_tags || {};
     const igLoadouts = Array.isArray(it.in_game_loadouts) ? it.in_game_loadouts : [];
+    const lf = flagMap[it.item_id] || null;
+
+    if (ACTIVE_ARMORY_TRIAGE !== "ALL" && lf) {
+      if (ACTIVE_ARMORY_TRIAGE === "WISHLIST_UPGRADE" && lf.tier !== 1) return false;
+      if (ACTIVE_ARMORY_TRIAGE === "UNICORN_KEEPER" && lf.tier !== 2) return false;
+      if (ACTIVE_ARMORY_TRIAGE === "DONATE_EXPERTISE" && lf.tier !== 4) return false;
+      if (ACTIVE_ARMORY_TRIAGE === "SAFE_CRUSH" && lf.tier !== 5) return false;
+    }
 
     if (ACTIVE_ARMORY_SLOT === "FAV" && !it.is_favorite) return false;
     if (ACTIVE_ARMORY_SLOT === "TRASH" && !trashIds.has(it.item_id)) return false;
@@ -2898,7 +3858,7 @@ function renderArmoryGrid() {
   }
 
   if (groupBy === "NONE") {
-    grid.innerHTML = filtered.map(it => _renderSingleArmoryCard(it, usageMap, trashIds)).join("");
+    grid.innerHTML = filtered.map(it => _renderSingleArmoryCard(it, usageMap, trashIds, flagMap[it.item_id])).join("");
     return;
   }
 
@@ -2920,7 +3880,7 @@ function renderArmoryGrid() {
   const sectionsHtml = Object.entries(groups)
     .sort((a, b) => b[1].length - a[1].length)
     .map(([gTitle, gItems]) => {
-      const cards = gItems.map(it => _renderSingleArmoryCard(it, usageMap, trashIds)).join("");
+      const cards = gItems.map(it => _renderSingleArmoryCard(it, usageMap, trashIds, flagMap[it.item_id])).join("");
       return `
         <div class="armory-group-header">
           <span>📂 ${gTitle}</span>
