@@ -43,7 +43,7 @@
             "gravity-agent-monitor": {
               "primary_workstation_url": "https://tobacco-laid-activation-hazards.trycloudflare.com",
               "tailscale_workstation_url": "http://10.0.0.91:8765",
-              "sidecar_token": "csc-gravity-admin-2026-x9f4k2"
+              "sidecar_token": ""
             },
             "csc-site-discovery": {
               "default_job_number": "CSC-26-4182",
@@ -152,8 +152,8 @@
           "key": "sidecar_token",
           "label": "X-Gravity-Token Shared Secret",
           "type": "text",
-          "default": "csc-gravity-admin-2026-x9f4k2",
-          "defaultForAdmin": "csc-gravity-admin-2026-x9f4k2"
+          "default": "",
+          "defaultForAdmin": ""
         }
       ],
       "build_hash": "167bb42bb7",

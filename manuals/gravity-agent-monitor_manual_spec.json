@@ -85,8 +85,8 @@
       "key": "sidecar_token",
       "label": "X-Gravity-Token Shared Secret",
       "type": "text",
-      "default": "csc-gravity-admin-2026-x9f4k2",
-      "defaultForAdmin": "csc-gravity-admin-2026-x9f4k2"
+      "default": "",
+      "defaultForAdmin": ""
     }
   ],
   "offline_assets": [

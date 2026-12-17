@@ -1881,7 +1881,7 @@
     }
     const DEFAULT_ADMIN_LAN_URL = resolveDefaultLanUrl();
     const DEFAULT_ADMIN_TS_URL = 'http://100.65.134.117:8765';
-    const DEFAULT_SIDECAR_TOKEN = 'csc-gravity-admin-2026-x9f4k2';
+    const DEFAULT_SIDECAR_TOKEN = '';
     window._liveDynamicEndpoints = [];
 
     async function refreshDynamicEndpoints() {
@@ -1937,7 +1937,7 @@
         const cfg = window.RollupBridge.user.getAppConfig('gravity-agent-monitor') || {};
         if (cfg.sidecar_token) return cfg.sidecar_token;
       }
-      return localStorage.getItem('gravity_sidecar_token') || DEFAULT_SIDECAR_TOKEN;
+      return localStorage.getItem('gravity_sidecar_token') || '';
     }
 
     function getWorkstationEndpoints() {
@@ -2361,10 +2361,7 @@
         }).catch(() => {});
       }
       if (!window.RollupBridge) return;
-      // Seed Admin Vault token if not yet set
-      if (!window.RollupBridge.vault.getSecret('GRAVITY_SIDECAR_TOKEN', '')) {
-        window.RollupBridge.vault.setSecret('GRAVITY_SIDECAR_TOKEN', DEFAULT_SIDECAR_TOKEN);
-      }
+      // Sidecar token must be configured locally in Admin Vault / Settings (never hardcoded)
       if (isRunningInRollupContainer()) {
         if (!window.RollupBridge.enforceAccessGate('gravity-agent-monitor', 'admin_only')) {
           return;

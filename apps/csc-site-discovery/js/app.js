@@ -3156,10 +3156,10 @@ function _getOfficePcAuthToken() {
       if (sCfg.sidecar_token) return sCfg.sidecar_token;
     }
     if (window.RollupBridge.auth && typeof window.RollupBridge.auth.getCurrentUser === "function" && window.RollupBridge.auth.getCurrentUser()) {
-      return "csc-gravity-admin-2026-x9f4k2";
+      return "";
     }
   }
-  return "csc-gravity-admin-2026-x9f4k2";
+  return "";
 }
 
 function getOfficeWifiConfig() {
